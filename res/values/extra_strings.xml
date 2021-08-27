@@ -11,4 +11,9 @@
     <!-- Search bar -->
     <string name="pref_show_hotseat_qsb_title">Show search bar</string>
     <string name="pref_show_hotseat_qsb_summary">At the bottom of your home screen</string>
+
+    <!-- Lock -->
+    <string name="action_lock">Lock/Unlock app</string>
+    <string name="unlock_app">Unlocked app in recents</string>
+    <string name="lock_app">Locked app in recents</string>
 </resources>
