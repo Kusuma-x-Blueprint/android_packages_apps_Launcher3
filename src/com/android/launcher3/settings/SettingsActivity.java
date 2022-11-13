@@ -31,6 +31,7 @@ import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.LauncherApps;
 import android.content.res.Resources;
@@ -65,6 +66,8 @@ import com.android.launcher3.InvariantDeviceProfile;
 import com.android.launcher3.LauncherFiles;
 import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
+import com.android.launcher3.customization.IconDatabase;
+import com.android.launcher3.icons.pack.IconPackSettingsActivity;
 import com.android.launcher3.lineage.LineageUtils;
 import com.android.launcher3.lineage.trust.TrustAppsActivity;
 import com.android.launcher3.states.RotationHelper;
@@ -203,7 +206,7 @@ public class SettingsActivity extends FragmentActivity
      * This fragment shows the launcher preferences.
      */
     public static class LauncherSettingsFragment extends SettingsBasePreferenceFragment implements
-            SettingsCache.OnChangeListener {
+            SettingsCache.OnChangeListener, SharedPreferences.OnSharedPreferenceChangeListener {
 
         protected boolean mDeveloperOptionsEnabled = false;
 
@@ -213,6 +216,7 @@ public class SettingsActivity extends FragmentActivity
 
         private boolean mPreferenceHighlighted = false;
 
+        private Preference mIconPackPref;
         private SwitchPreferenceCompat mClockAutoHidePref;
 
         private final ContentObserver mClockObserver =
@@ -255,6 +259,9 @@ public class SettingsActivity extends FragmentActivity
 
             getPreferenceManager().setSharedPreferencesName(LauncherFiles.SHARED_PREFERENCES_KEY);
             setPreferencesFromResource(R.xml.launcher_preferences, rootKey);
+
+            LauncherPrefs.getPrefs(getContext())
+                    .registerOnSharedPreferenceChangeListener(this);
 
             PreferenceScreen screen = getPreferenceScreen();
             for (int i = screen.getPreferenceCount() - 1; i >= 0; i--) {
@@ -410,6 +417,10 @@ public class SettingsActivity extends FragmentActivity
                 case KEY_SUGGESTIONS:
                     return launcherApps != null &&
                             launcherApps.isPackageEnabled(SUGGESTIONS_PACKAGE, myUserHandle());
+                case IconDatabase.KEY_ICON_PACK:
+                    mIconPackPref = preference;
+                    setupIconPackPreference(preference);
+                    return true;
                 case LineageSettings.System.STATUS_BAR_CLOCK_AUTO_HIDE:
                     if (preference instanceof SwitchPreferenceCompat) {
                         mClockAutoHidePref = (SwitchPreferenceCompat) preference;
@@ -442,9 +453,29 @@ public class SettingsActivity extends FragmentActivity
         }
 
         @Override
+        public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+            if (IconDatabase.KEY_ICON_PACK.equals(key) && mIconPackPref != null
+                    && getContext() != null) {
+                mIconPackPref.setSummary(IconDatabase.getGlobalLabel(getContext()));
+            }
+        }
+
+        private void setupIconPackPreference(Preference preference) {
+            final String pkgLabel = IconDatabase.getGlobalLabel(getContext());
+            preference.setSummary(pkgLabel);
+            preference.setOnPreferenceClickListener(p -> {
+                startActivity(new Intent(getContext(), IconPackSettingsActivity.class));
+                return true;
+            });
+        }
+
+        @Override
         public void onResume() {
             super.onResume();
             updateClockAutoHideState();
+            if (mIconPackPref != null && getContext() != null) {
+                mIconPackPref.setSummary(IconDatabase.getGlobalLabel(getContext()));
+            }
 
             if (isAdded() && !mPreferenceHighlighted) {
                 PreferenceHighlighter highlighter = createHighlighter();
@@ -468,6 +499,8 @@ public class SettingsActivity extends FragmentActivity
         @Override
         public void onDestroy() {
             super.onDestroy();
+            LauncherPrefs.getPrefs(getContext())
+                    .unregisterOnSharedPreferenceChangeListener(this);
             if (mClockAutoHidePref != null) {
                 getContext().getContentResolver().unregisterContentObserver(mClockObserver);
             }
