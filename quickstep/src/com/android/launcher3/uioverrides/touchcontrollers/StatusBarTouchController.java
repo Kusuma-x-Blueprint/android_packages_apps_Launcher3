@@ -25,7 +25,13 @@ import static com.android.launcher3.MotionEventsUtils.isTrackpadScroll;
 import static com.android.launcher3.Utilities.shouldEnableMouseInteractionChanges;
 import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCHER_SWIPE_DOWN_WORKSPACE_NOTISHADE_OPEN;
 
+import static lineageos.providers.LineageSettings.System.STATUS_BAR_QUICK_QS_PULLDOWN;
+
+import android.app.StatusBarManager;
+import android.database.ContentObserver;
 import android.graphics.PointF;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.SparseArray;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -36,8 +42,11 @@ import android.view.WindowManager;
 import com.android.launcher3.AbstractFloatingView;
 import com.android.launcher3.BaseActivity;
 import com.android.launcher3.DeviceProfile;
+import com.android.launcher3.Utilities;
 import com.android.launcher3.util.TouchController;
 import com.android.quickstep.SystemUiProxy;
+
+import lineageos.providers.LineageSettings;
 
 import java.util.function.Supplier;
 
@@ -52,35 +61,101 @@ public class StatusBarTouchController implements TouchController {
 
     private final BaseActivity mLauncher;
     private final SystemUiProxy mSystemUiProxy;
-    private final float mTouchSlop;
+    private float mTouchSlop;
     private int mLastAction;
     private final SparseArray<PointF> mDownEvents;
     private final Supplier<Boolean> mIsEnabledCheck;
+    private final StatusBarManager mSbManager;
+    private int mFasterSbExpansion;
 
     /* If {@code false}, this controller should not handle the input {@link MotionEvent}.*/
     private boolean mCanIntercept;
 
+    private final ContentObserver mSettingObserver =
+            new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            updateFasterSbExpansion();
+        }
+    };
+
     public StatusBarTouchController(BaseActivity l, Supplier<Boolean> isEnabledCheck) {
         mLauncher = l;
         mSystemUiProxy = SystemUiProxy.INSTANCE.get(mLauncher);
-        // Guard against TAPs by increasing the touch slop.
-        mTouchSlop = 2 * ViewConfiguration.get(l).getScaledTouchSlop();
         mDownEvents = new SparseArray<>();
         mIsEnabledCheck = isEnabledCheck;
+        mSbManager = l.getSystemService(StatusBarManager.class);
+        l.getContentResolver().registerContentObserver(LineageSettings.System.getUriFor(
+                STATUS_BAR_QUICK_QS_PULLDOWN), false, mSettingObserver);
+        updateFasterSbExpansion();
     }
 
     @Override
     public String dump() {
         return "mCanIntercept:" + mCanIntercept
                 + " , mLastAction:" + MotionEvent.actionToString(mLastAction)
-                + " , mSysUiProxy available:" + SystemUiProxy.INSTANCE.get(mLauncher).isActive();
+                + " , mSysUiProxy available:" + SystemUiProxy.INSTANCE.get(mLauncher).isActive()
+                + " , mFasterSbExpansion:" + mFasterSbExpansion
+                + " , mTouchSlop:" + mTouchSlop;
+    }
+
+    @Override
+    public void onTouchControllerDestroyed() {
+        onDestroy();
+    }
+
+    public void onDestroy() {
+        mLauncher.getContentResolver().unregisterContentObserver(mSettingObserver);
+    }
+
+    private void updateFasterSbExpansion() {
+        mFasterSbExpansion = LineageSettings.System.getInt(mLauncher.getContentResolver(),
+                STATUS_BAR_QUICK_QS_PULLDOWN, 0);
+
+        // Guard against TAPs by increasing the touch slop.
+        int touchSlopMultiplier = (mFasterSbExpansion != 0) ? 4 : 2;
+        mTouchSlop = touchSlopMultiplier * ViewConfiguration.get(mLauncher).getScaledTouchSlop();
     }
 
     private void dispatchTouchEvent(MotionEvent ev) {
+        mLastAction = ev.getActionMasked();
+        if (handleFasterSbExpansion(ev)) {
+            return;
+        }
         if (mSystemUiProxy.isActive()) {
-            mLastAction = ev.getActionMasked();
             mSystemUiProxy.onStatusBarTouchEvent(ev);
         }
+    }
+
+    private boolean handleFasterSbExpansion(MotionEvent ev) {
+        if (mFasterSbExpansion == 0 || mSbManager == null) {
+            return false;
+        }
+        if (mLastAction == ACTION_DOWN) {
+            float x = ev.getX();
+            float w = mLauncher.getResources().getDisplayMetrics().widthPixels;
+            float region = w * 0.25f; // Matches one finger QS expand region in SystemUI
+            boolean expandQs = false;
+            switch (mFasterSbExpansion) {
+                case 1: // Right side
+                    expandQs = Utilities.isRtl(mLauncher.getResources())
+                            ? (x < region) : (w - region < x);
+                    break;
+                case 2: // Left side
+                    expandQs = Utilities.isRtl(mLauncher.getResources())
+                            ? (w - region < x) : (x < region);
+                    break;
+                default:
+                    break;
+            }
+            if (expandQs) {
+                mSbManager.expandSettingsPanel();
+            } else {
+                mSbManager.expandNotificationsPanel();
+            }
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -168,6 +243,6 @@ public class StatusBarTouchController implements TouchController {
                 return false;
             }
         }
-        return SystemUiProxy.INSTANCE.get(mLauncher).isActive();
+        return mFasterSbExpansion != 0 || SystemUiProxy.INSTANCE.get(mLauncher).isActive();
     }
 }

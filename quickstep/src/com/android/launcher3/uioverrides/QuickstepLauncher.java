@@ -274,6 +274,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     // Will be updated when dragging from taskbar.
     private @Nullable UnfoldTransitionProgressProvider mUnfoldTransitionProgressProvider;
     private @Nullable LauncherUnfoldAnimationController mLauncherUnfoldAnimationController;
+    private @Nullable StatusBarTouchController mStatusBarTouchController;
 
     private SplitSelectStateController mSplitSelectStateController;
     private SplitWithKeyboardShortcutController mSplitWithKeyboardShortcutController;
@@ -709,6 +710,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
             recentsView.destroy();
         }
 
+        if (mStatusBarTouchController != null) {
+            mStatusBarTouchController.onDestroy();
+        }
+
         super.onDestroy();
         if (mViewCapture != null) mViewCapture.close();
         removeBackAnimationCallback(mSplitSelectStateController.getSplitBackHandler());
@@ -810,7 +815,9 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
                 break;
         }
 
-        list.add(new StatusBarTouchController(this, () -> this.isInState(LauncherState.NORMAL)));
+        mStatusBarTouchController = new StatusBarTouchController(
+                this, () -> this.isInState(LauncherState.NORMAL));
+        list.add(mStatusBarTouchController);
 
         if (enableExpressiveDismissTaskMotion()) {
             list.add(new TaskViewLaunchTouchController<>(this, mTaskViewRecentsTouchContext));
