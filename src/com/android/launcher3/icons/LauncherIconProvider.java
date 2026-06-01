@@ -69,7 +69,8 @@ public class LauncherIconProvider extends IconProvider {
     @Override
     public void updateSystemState() {
         super.updateSystemState();
-        mSystemState += "," + mThemeManager.getIconState().toUniqueId();
+        mSystemState += "," + mThemeManager.getIconState().toUniqueId()
+                + ",icon-pack-shape-v2";
     }
 
     private Map<String, ThemeData> getThemedIconMap() {
