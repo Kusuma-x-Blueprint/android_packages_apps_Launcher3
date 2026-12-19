@@ -23,6 +23,7 @@ import com.android.launcher3.LifecycleTracker;
 import com.android.launcher3.dagger.LauncherAppComponent;
 import com.android.launcher3.dagger.LauncherBaseAppComponent;
 import com.android.launcher3.model.WellbeingModel;
+import com.android.launcher3.smartspace.SmartspaceRepository;
 import com.android.launcher3.statehandlers.DesktopVisibilityController;
 import com.android.launcher3.taskbar.TaskbarModelCallbacksFactory;
 import com.android.launcher3.taskbar.TaskbarUiStateMonitor;
@@ -129,4 +130,6 @@ public interface QuickstepBaseAppComponent extends LauncherBaseAppComponent {
     Set<LifecycleTracker> getLifecycleTrackers();
 
     QuickstepKeyGestureEventsManager getQuickstepKeyGestureEventsManager();
+
+    SmartspaceRepository getSmartspaceRepository();
 }

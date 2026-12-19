@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 Pelita
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Smartspace -->
+    <string name="pref_smartspace_title">At a Glance</string>
+    <string name="pref_smartspace_summary">Show date, weather, and info at the top of your home screen</string>
+</resources>

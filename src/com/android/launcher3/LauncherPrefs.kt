@@ -331,6 +331,10 @@ constructor(@ApplicationContext private val encryptedContext: Context) {
         val RECONFIGURABLE_WIDGET_EDUCATION_TIP_SEEN =
             backedUpItem("launcher.reconfigurable_widget_education_tip_seen", false)
 
+        @JvmField val SMARTSPACE_ENABLED = backedUpItem("pref_smartspace", true)
+
+        @JvmField val SMARTSPACE_PLACED = nonRestorableItem("pref_smartspace_placed", false)
+
         @JvmStatic
         fun <T> backedUpItem(
             sharedPrefKey: String,

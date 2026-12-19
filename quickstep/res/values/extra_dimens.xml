@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 Pelita
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <dimen name="smartspace_icon_size">20dp</dimen>
+    <dimen name="smartspace_icon_padding">4dp</dimen>
+    <dimen name="smartspace_item_margin">8dp</dimen>
+    <dimen name="smartspace_title_size">18sp</dimen>
+    <dimen name="smartspace_subtitle_size">14sp</dimen>
+    <dimen name="smartspace_subtitle_margin_top">5dp</dimen>
+</resources>
