@@ -391,20 +391,7 @@ public class DeviceProfile {
         if (!isVerticalBarLayout()) {
             // Have a little space between the inset and the QSB
             if (mInsets.bottom + minQsbMargin > hotseatBarBottomSpace) {
-                int availableSpace = hotseatQsbSpace - (mInsets.bottom - hotseatBarBottomSpace);
-
-                // Only change the spaces if there is space
-                if (availableSpace > 0) {
-                    // Make sure there is enough space between hotseat/QSB and QSB/navBar
-                    if (availableSpace < minQsbMargin * 2) {
-                        minQsbMargin = availableSpace / 2;
-                        hotseatQsbSpace = minQsbMargin;
-                    } else {
-                        hotseatQsbSpace -= minQsbMargin;
-                    }
-                }
                 hotseatBarBottomSpacePx = mInsets.bottom + minQsbMargin;
-
             } else {
                 hotseatBarBottomSpacePx = hotseatBarBottomSpace;
             }
