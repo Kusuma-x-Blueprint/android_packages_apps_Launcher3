@@ -519,11 +519,9 @@ constructor(
                 occupied.markCells(entry, true)
             }
         }
-        if (Flags.injectableModelItems()) {
-            extraItemsProvider.get().forEach {
-                if (it.container == Favorites.CONTAINER_DESKTOP && it.screenId == screenId) {
-                    occupied.markCells(it, true)
-                }
+        extraItemsProvider.get().forEach {
+            if (it.container == Favorites.CONTAINER_DESKTOP && it.screenId == screenId) {
+                occupied.markCells(it, true)
             }
         }
 
