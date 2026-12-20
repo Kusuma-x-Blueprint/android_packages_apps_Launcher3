@@ -18,6 +18,8 @@ package com.android.launcher3
 import android.content.Context
 import android.content.Context.MODE_PRIVATE
 import android.content.SharedPreferences
+import android.content.pm.LauncherApps
+import android.os.Process
 import androidx.annotation.VisibleForTesting
 import com.android.launcher3.GridType.Companion.GRID_TYPE_ANY
 import com.android.launcher3.InvariantDeviceProfile.GRID_NAME_PREFS_KEY
@@ -334,6 +336,29 @@ constructor(@ApplicationContext private val encryptedContext: Context) {
         @JvmField val SMARTSPACE_ENABLED = backedUpItem("pref_smartspace", true)
 
         @JvmField val SMARTSPACE_PLACED = nonRestorableItem("pref_smartspace_placed", false)
+
+        @JvmField val SHOW_HOTSEAT_QSB = backedUpItem("pref_show_hotseat_qsb", true)
+
+        @JvmStatic
+        fun hasSearchPackage(context: Context): Boolean {
+            val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return false
+            val user = Process.myUserHandle()
+            return context.resources
+                .getStringArray(R.array.search_package_name)
+                .any { it.isNotEmpty() && launcherApps.isPackageEnabled(it, user) }
+        }
+
+        @JvmStatic
+        fun isHotseatQsbEnabled(context: Context): Boolean {
+            if (!hasSearchPackage(context)) {
+                return false
+            }
+            return try {
+                get(context).get(SHOW_HOTSEAT_QSB)
+            } catch (ignored: IllegalStateException) {
+                true
+            }
+        }
 
         @JvmStatic
         fun <T> backedUpItem(

@@ -34,6 +34,7 @@ import static com.android.launcher3.testing.shared.TestProtocol.SPRING_LOADED_ST
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.view.View;
 import android.view.animation.Interpolator;
 
@@ -235,7 +236,12 @@ public abstract class LauncherState implements BaseState<LauncherState> {
      */
     public int getFloatingSearchBarRestingMarginStart(Launcher launcher) {
         boolean isRtl = Utilities.isRtl(launcher.getResources());
+        DeviceProfile dp = launcher.getDeviceProfile();
         View qsb = launcher.getHotseat().getQsb();
+        if (qsb == null || qsb.getVisibility() == View.GONE || !dp.isHotseatQsbEnabled()) {
+            Rect pad = dp.getHotseatLayoutPadding(launcher);
+            return isRtl ? pad.right : pad.left;
+        }
         return isRtl ? launcher.getHotseat().getRight() - qsb.getRight() : qsb.getLeft();
     }
 
@@ -253,6 +259,10 @@ public abstract class LauncherState implements BaseState<LauncherState> {
 
         boolean isRtl = Utilities.isRtl(launcher.getResources());
         View qsb = launcher.getHotseat().getQsb();
+        if (qsb == null || qsb.getVisibility() == View.GONE || !dp.isHotseatQsbEnabled()) {
+            Rect pad = dp.getHotseatLayoutPadding(launcher);
+            return isRtl ? pad.left : pad.right;
+        }
         return isRtl ? qsb.getLeft() : launcher.getHotseat().getRight() - qsb.getRight();
     }
 

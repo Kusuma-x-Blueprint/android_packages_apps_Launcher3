@@ -16,7 +16,6 @@
 
 package com.android.launcher3.qsb
 
-import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.content.Intent.ACTION_PACKAGE_ADDED
@@ -69,8 +68,16 @@ class OSEManager(
      */
     val oseInfo = mutableOSEInfoRef.asListenable()
 
-    private val defaultSearchPackage =
-        context.getSystemService(SearchManager::class.java)?.globalSearchActivity?.packageName
+    private fun resolveDefaultSearchPackage(): String? {
+        for (pkg in context.resources.getStringArray(R.array.search_package_name)) {
+            if (pkg.isEmpty()) continue
+            val wrapper = ApplicationInfoWrapper(context, pkg, myUserHandle())
+            if (wrapper.isInstalled() && !wrapper.isArchived()) {
+                return pkg
+            }
+        }
+        return null
+    }
 
     @Inject
     constructor(
@@ -105,7 +112,7 @@ class OSEManager(
             when {
                 oseApkInstalled || activeInstallSession -> oseSettingsValue
                 // No install session available, so fallback to defaultSearchPackage
-                else -> defaultSearchPackage
+                else -> resolveDefaultSearchPackage()
             }
 
         val oseApkInstallPending =

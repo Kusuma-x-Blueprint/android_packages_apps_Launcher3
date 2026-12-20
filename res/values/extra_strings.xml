@@ -7,4 +7,8 @@
     <!-- Smartspace -->
     <string name="pref_smartspace_title">At a Glance</string>
     <string name="pref_smartspace_summary">Show date, weather, and info at the top of your home screen</string>
+
+    <!-- Search bar -->
+    <string name="pref_show_hotseat_qsb_title">Show search bar</string>
+    <string name="pref_show_hotseat_qsb_summary">At the bottom of your home screen</string>
 </resources>

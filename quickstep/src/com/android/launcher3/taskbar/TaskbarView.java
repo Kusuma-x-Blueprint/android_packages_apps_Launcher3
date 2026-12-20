@@ -155,7 +155,7 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
      */
     private boolean mAddedDividerForRecents;
 
-    private final View mQsb;
+    private final @Nullable View mQsb;
 
     private final float mTransientTaskbarMinWidth;
 
@@ -254,7 +254,11 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
         }
 
         // TODO: Disable touch events on QSB otherwise it can crash.
-        mQsb = LayoutInflater.from(context).inflate(R.layout.search_container_hotseat, this, false);
+        if (mActivityContext.getDeviceProfile().isHotseatQsbEnabled()) {
+            mQsb = LayoutInflater.from(context).inflate(R.layout.qsb_container_hotseat, this, false);
+        } else {
+            mQsb = null;
+        }
     }
 
     /**
@@ -343,7 +347,7 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
             numStaticViews++;
         }
 
-        if (mActivityContext.getDeviceProfile().isQsbInline) {
+        if (mQsb != null && mActivityContext.getDeviceProfile().isQsbInline) {
             addView(mQsb, mIsRtl ? numStaticViews : 0);
             mQsb.setVisibility(View.INVISIBLE);
             numStaticViews++;
@@ -1401,8 +1405,9 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
     }
 
     /**
-     * Returns the QSB in the taskbar.
+     * Returns the QSB in the taskbar, or null if QSB is not enabled.
      */
+    @Nullable
     public View getQsb() {
         return mQsb;
     }

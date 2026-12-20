@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 Pelita
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Search packages in priority order for hotseat QSB widget binding. -->
+    <string-array name="search_package_name" translatable="false">
+        <item>com.google.android.googlequicksearchbox</item>
+        <item>com.google.android.apps.searchlite</item>
+    </string-array>
+</resources>

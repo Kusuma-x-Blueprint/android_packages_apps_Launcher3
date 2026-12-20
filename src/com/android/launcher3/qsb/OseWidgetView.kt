@@ -54,6 +54,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     private val activityContext: ActivityContext = ActivityContext.lookupContext(context)
 
     init {
+        id = R.id.search_container_hotseat
         activityContext.appWidgetHolder?.onViewCreationCallback?.accept(this)
     }
 

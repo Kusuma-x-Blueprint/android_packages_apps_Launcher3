@@ -87,13 +87,13 @@ public class Hotseat extends CellLayout implements Insettable {
     private Workspace<?> mWorkspace;
     private boolean mSendTouchToWorkspace;
     private final MultiValueAlpha mIconsAlphaChannels;
-    private final MultiValueAlpha mQsbAlphaChannels;
+    private final @Nullable MultiValueAlpha mQsbAlphaChannels;
 
     private @Nullable MultiProperty mQsbTranslationX;
 
     private final MultiPropertyFactory mIconsTranslationXFactory;
 
-    private final View mQsb;
+    private final @Nullable View mQsb;
 
     public Hotseat(Context context) {
         this(context, null);
@@ -105,14 +105,7 @@ public class Hotseat extends CellLayout implements Insettable {
 
     public Hotseat(Context context, AttributeSet attrs, int defStyle) {
         super(context, attrs, defStyle);
-        if (Flags.enableQsbOnHotseat()) {
-            mQsb = LayoutInflater.from(context).inflate(R.layout.qsb_container_hotseat, this,
-                    false);
-        } else {
-            mQsb = LayoutInflater.from(context).inflate(R.layout.search_container_hotseat, this,
-                    false);
-        }
-
+        mQsb = LayoutInflater.from(context).inflate(R.layout.qsb_container_hotseat, this, false);
         addView(mQsb);
         mIconsAlphaChannels = new MultiValueAlpha(getShortcutsAndWidgets(),
                 ALPHA_CHANNEL_CHANNELS_COUNT);
@@ -123,8 +116,11 @@ public class Hotseat extends CellLayout implements Insettable {
         }
         mIconsTranslationXFactory = new MultiPropertyFactory<>(getShortcutsAndWidgets(),
                 VIEW_TRANSLATE_X, ICONS_TRANSLATION_X_CHANNELS_COUNT, Float::sum);
-        mQsbAlphaChannels = new MultiValueAlpha(mQsb, ALPHA_CHANNEL_CHANNELS_COUNT);
-        mQsbAlphaChannels.setUpdateVisibility(true);
+        mQsbAlphaChannels = mQsb != null
+                ? new MultiValueAlpha(mQsb, ALPHA_CHANNEL_CHANNELS_COUNT) : null;
+        if (mQsbAlphaChannels != null) {
+            mQsbAlphaChannels.setUpdateVisibility(true);
+        }
     }
 
     /** Provides translation X for hotseat icons for the channel. */
@@ -261,7 +257,9 @@ public class Hotseat extends CellLayout implements Insettable {
         DeviceProfile grid = mActivity.getDeviceProfile();
 
         if (grid.isVerticalBarLayout()) {
-            mQsb.setVisibility(View.GONE);
+            if (mQsb != null) {
+                mQsb.setVisibility(View.GONE);
+            }
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
             if (grid.isSeascape()) {
                 lp.gravity = Gravity.LEFT;
@@ -271,7 +269,9 @@ public class Hotseat extends CellLayout implements Insettable {
                 lp.width = grid.hotseatBarSizePx + insets.right;
             }
         } else {
-            mQsb.setVisibility(View.VISIBLE);
+            if (mQsb != null) {
+                mQsb.setVisibility(grid.isHotseatQsbEnabled() ? View.VISIBLE : View.GONE);
+            }
             lp.gravity = Gravity.BOTTOM;
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = grid.hotseatBarSizePx;
@@ -322,7 +322,11 @@ public class Hotseat extends CellLayout implements Insettable {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
 
         DeviceProfile dp = mActivity.getDeviceProfile();
-        mQsb.measure(makeMeasureSpec(dp.hotseatQsbWidth, MeasureSpec.EXACTLY),
+        if (mQsb == null || mQsb.getVisibility() == View.GONE || !dp.isHotseatQsbEnabled()) {
+            return;
+        }
+
+        mQsb.measure(makeMeasureSpec(dp.getHotseatQsbWidth(), MeasureSpec.EXACTLY),
                 makeMeasureSpec(dp.getHotseatProfile().getQsbHeight(), MeasureSpec.EXACTLY));
     }
 
@@ -330,9 +334,13 @@ public class Hotseat extends CellLayout implements Insettable {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
 
+        DeviceProfile dp = mActivity.getDeviceProfile();
+        if (mQsb == null || mQsb.getVisibility() == View.GONE || !dp.isHotseatQsbEnabled()) {
+            return;
+        }
+
         int qsbMeasuredWidth = mQsb.getMeasuredWidth();
         int left;
-        DeviceProfile dp = mActivity.getDeviceProfile();
         if (dp.isQsbInline) {
             int qsbSpace = dp.hotseatBorderSpace;
             left = Utilities.isRtl(getResources()) ? r - getPaddingRight() + qsbSpace
@@ -358,7 +366,10 @@ public class Hotseat extends CellLayout implements Insettable {
      * Sets the alpha value of just our QSB.
      */
     public void setQsbAlpha(float alpha, @HotseatQsbAlphaId int channelId) {
-        getQsbAlpha(channelId).setValue(alpha);
+        MultiProperty prop = getQsbAlpha(channelId);
+        if (prop != null) {
+            prop.setValue(alpha);
+        }
     }
 
     /** Returns the alpha channel for ShortcutAndWidgetContainer */
@@ -366,14 +377,16 @@ public class Hotseat extends CellLayout implements Insettable {
         return mIconsAlphaChannels.get(channelId);
     }
 
-    /** Returns the alpha channel for Qsb */
+    /** Returns the alpha channel for Qsb, or null if QSB is not present */
+    @Nullable
     public MultiProperty getQsbAlpha(@HotseatQsbAlphaId int channelId) {
-        return mQsbAlphaChannels.get(channelId);
+        return mQsbAlphaChannels != null ? mQsbAlphaChannels.get(channelId) : null;
     }
 
     /**
-     * Returns the QSB inside hotseat
+     * Returns the QSB inside hotseat, or null if QSB is not enabled.
      */
+    @Nullable
     public View getQsb() {
         return mQsb;
     }
@@ -381,8 +394,8 @@ public class Hotseat extends CellLayout implements Insettable {
     @Nullable
     @Override
     public View mapOverItems(ItemOperator op) {
-        if (Flags.enableQsbOnHotseat()
-                && mQsb != null
+        if (mQsb != null && mQsb.getVisibility() != View.GONE
+                && mActivity.getDeviceProfile().isHotseatQsbEnabled()
                 && mQsb.getTag() instanceof ItemInfo info
                 && op.evaluate(info, mQsb)) {
             return mQsb;
@@ -400,14 +413,16 @@ public class Hotseat extends CellLayout implements Insettable {
                 "ALPHA_CHANNEL_TASKBAR_ALIGNMENT",
                 "ALPHA_CHANNEL_PREVIEW_RENDERER",
                 "ALPHA_CHANNEL_TASKBAR_STASH");
-        mQsbAlphaChannels.dump(
-                prefix + "\t",
-                writer,
-                "mQsbAlphaChannels",
-                "ALPHA_CHANNEL_TASKBAR_ALIGNMENT",
-                "ALPHA_CHANNEL_PREVIEW_RENDERER",
-                "ALPHA_CHANNEL_TASKBAR_STASH"
-        );
+        if (mQsbAlphaChannels != null) {
+            mQsbAlphaChannels.dump(
+                    prefix + "\t",
+                    writer,
+                    "mQsbAlphaChannels",
+                    "ALPHA_CHANNEL_TASKBAR_ALIGNMENT",
+                    "ALPHA_CHANNEL_PREVIEW_RENDERER",
+                    "ALPHA_CHANNEL_TASKBAR_STASH"
+            );
+        }
     }
 
 }

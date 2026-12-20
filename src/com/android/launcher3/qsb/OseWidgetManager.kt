@@ -32,6 +32,8 @@ import com.android.launcher3.BaseActivity
 import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.InvariantDeviceProfile.OnIDPChangeListener
 import com.android.launcher3.LauncherConstants.ActivityCodes.REQUEST_RECONFIGURE_APPWIDGET
+import com.android.launcher3.LauncherPrefChangeListener
+import com.android.launcher3.LauncherPrefs
 import com.android.launcher3.R
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppSingleton
@@ -70,6 +72,8 @@ constructor(
 
     private val executor = OSE_LOOPER
 
+    private var lastOseInfo: OSEInfo? = null
+
     init {
         widgetHost.setCallbacks(
             object : Callbacks {
@@ -90,48 +94,78 @@ constructor(
             idp.removeOnChangeListener(idpListener)
             widgetHost.stopListening()
         }
+
+        try {
+            val prefs = LauncherPrefs.get(context)
+            val listener = LauncherPrefChangeListener { key ->
+                if (key == LauncherPrefs.SHOW_HOTSEAT_QSB.sharedPrefKey) {
+                    executor.execute { handleQsbPreferenceChange() }
+                }
+            }
+            prefs.addListener(listener, LauncherPrefs.SHOW_HOTSEAT_QSB)
+            tracker.addCloseable { prefs.removeListener(listener, LauncherPrefs.SHOW_HOTSEAT_QSB) }
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Failed to register QSB preference listener", e)
+        }
     }
 
     private fun handleOseInfoUpdate(info: OSEInfo) {
-        // If the package is null, leave it to the current value as the OSEManager
-        // may not have initialized yet
-        val providerPkg = info.pkg ?: return
-        val searchWidget = findSearchWidgetForPackage(context, providerPkg)
+        lastOseInfo = info
 
+        if (!LauncherPrefs.isHotseatQsbEnabled(context)) {
+            releaseActiveWidget()
+            return
+        }
+
+        val searchPackages =
+            context.resources.getStringArray(R.array.search_package_name).filter { it.isNotEmpty() }
+
+        val appWidgetManager = AppWidgetManager.getInstance(context)
         val currentWidgetId = widgetHost.getBoundWidgetId()
         val currentInfo =
             if (currentWidgetId != INVALID_APPWIDGET_ID)
-                AppWidgetManager.getInstance(context).getAppWidgetInfo(currentWidgetId)
+                appWidgetManager.getAppWidgetInfo(currentWidgetId)
             else null
 
-        // Everything is in order
-        if (currentInfo?.provider == searchWidget?.provider) {
-            widgetHost.setActiveWidget(currentWidgetId, currentInfo)
-            updateWidgetSizeAsync()
-            return
+        for (providerPkg in searchPackages) {
+            val searchWidget = findSearchWidgetForPackage(context, providerPkg) ?: continue
+
+            // Everything is in order
+            if (currentInfo?.provider == searchWidget.provider) {
+                widgetHost.setActiveWidget(currentWidgetId, currentInfo)
+                updateWidgetSizeAsync()
+                return
+            }
+
+            // Try to bind a new search widget
+            val widgetId = widgetHost.allocateAppWidgetId()
+            val bindSuccess =
+                appWidgetManager.bindAppWidgetIdIfAllowed(widgetId, searchWidget.provider)
+
+            if (bindSuccess) {
+                widgetHost.setActiveWidget(widgetId, searchWidget)
+                updateWidgetSizeAsync()
+                return
+            } else {
+                widgetHost.deleteAppWidgetId(widgetId)
+            }
         }
 
-        // If there is no possible search widget, switch to a null view
-        if (searchWidget == null) {
-            widgetHost.setActiveWidget(INVALID_APPWIDGET_ID, null)
-            dispatchNullValues()
-            return
-        }
+        // No search widget could be found or bound
+        releaseActiveWidget()
+    }
 
-        // Try to bind a new search widget
-        val widgetId = widgetHost.allocateAppWidgetId()
-        val bindSuccess =
-            AppWidgetManager.getInstance(context)
-                .bindAppWidgetIdIfAllowed(widgetId, searchWidget.provider)
-
-        if (bindSuccess) {
-            widgetHost.setActiveWidget(widgetId, searchWidget)
-            updateWidgetSizeAsync()
+    private fun handleQsbPreferenceChange() {
+        if (LauncherPrefs.isHotseatQsbEnabled(context)) {
+            lastOseInfo?.let { handleOseInfoUpdate(it) }
         } else {
-            widgetHost.deleteAppWidgetId(widgetId)
-            widgetHost.setActiveWidget(INVALID_APPWIDGET_ID, null)
-            dispatchNullValues()
+            releaseActiveWidget()
         }
+    }
+
+    private fun releaseActiveWidget() {
+        widgetHost.setActiveWidget(INVALID_APPWIDGET_ID, null)
+        dispatchNullValues()
     }
 
     private fun updateWidgetSizeAsync() {
@@ -148,7 +182,7 @@ constructor(
 
     fun startConfigActivity(activity: BaseActivity): Boolean {
         val widgetId = widgetHost.getActiveWidgetId()
-        if (widgetId == 0) {
+        if (widgetId == INVALID_APPWIDGET_ID) {
             Log.e(TAG, "Couldn't find a valid widgetId")
             return false
         }

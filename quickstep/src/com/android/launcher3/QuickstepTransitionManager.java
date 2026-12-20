@@ -676,7 +676,10 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             // not inline.
             if (mDeviceProfile.isTaskbarPresent) {
                 if (!mDeviceProfile.isQsbInline) {
-                    viewsToAnimate.add(hotseat.getQsb());
+                    View qsb = hotseat.getQsb();
+                    if (qsb != null) {
+                        viewsToAnimate.add(qsb);
+                    }
                 }
             } else {
                 viewsToAnimate.add(hotseat);

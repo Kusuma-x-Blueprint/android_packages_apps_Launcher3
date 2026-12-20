@@ -147,6 +147,7 @@ public class DeviceProfile {
     public int hotseatBarBottomSpacePx;
     public int hotseatQsbSpace;
     public int hotseatQsbWidth; // only used when isQsbInline
+    private final boolean mIsHotseatQsbEnabled;
     public int hotseatBorderSpace;
     // Space required for the bubble bar between the hotseat and the edge of the screen. If there's
     // not enough space, the hotseat will adjust itself for the bubble bar.
@@ -225,6 +226,7 @@ public class DeviceProfile {
                 0
         );
         hotseatProfile = new HotseatProfile(false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        mIsHotseatQsbEnabled = false;
         mTaskbarProfile = new TaskbarProfile(0, 0, 0, 0, 0, false, false);
         mFolderProfile = new FolderProfile(0, 0, 0, 0, 0, new Point(), 0, 0, 0, 0, 0, 0, 0, 0);
         inv = null;
@@ -293,6 +295,7 @@ public class DeviceProfile {
                         ? Configuration.ORIENTATION_LANDSCAPE
                         : Configuration.ORIENTATION_PORTRAIT,
                 windowBounds);
+        mIsHotseatQsbEnabled = LauncherPrefs.isHotseatQsbEnabled(context);
         final Resources res = context.getResources();
 
         overviewProfile = OverviewProfile.Factory.createOverviewProfile(res);
@@ -330,7 +333,8 @@ public class DeviceProfile {
         numShownAllAppsColumns = displayOptionSpec.numAllAppsColumns;
 
         int hotseatBarBottomSpace;
-        int minQsbMargin = res.getDimensionPixelSize(R.dimen.min_qsb_margin);
+        int minQsbMargin = mIsHotseatQsbEnabled
+                ? res.getDimensionPixelSize(R.dimen.min_qsb_margin) : 0;
 
         if (mIsResponsiveGrid) {
             float responsiveAspectRatio =
@@ -344,7 +348,8 @@ public class DeviceProfile {
                             mDeviceProperties.getWidthPx())
                             : hotseatSpecsProvider.getCalculatedSpec(responsiveAspectRatio,
                                     DimensionType.HEIGHT, mDeviceProperties.getHeightPx());
-            hotseatQsbSpace = mResponsiveHotseatSpec.getHotseatQsbSpace();
+            hotseatQsbSpace = mIsHotseatQsbEnabled
+                    ? mResponsiveHotseatSpec.getHotseatQsbSpace() : 0;
             hotseatBarBottomSpace =
                     isVerticalBarLayout() ? 0 : mResponsiveHotseatSpec.getEdgePadding();
 
@@ -353,10 +358,13 @@ public class DeviceProfile {
             mResponsiveWorkspaceCellSpec = workspaceCellSpecs.getCalculatedSpec(
                     responsiveAspectRatio, mDeviceProperties.getHeightPx());
         } else {
-            hotseatQsbSpace = pxFromDp(inv.hotseatQsbSpace[mTypeIndex], mMetrics);
+            hotseatQsbSpace = mIsHotseatQsbEnabled
+                    ? pxFromDp(inv.hotseatQsbSpace[mTypeIndex], mMetrics) : 0;
             hotseatBarBottomSpace = pxFromDp(inv.hotseatBarBottomSpace[mTypeIndex], mMetrics);
         }
 
+        int qsbHeight = mIsHotseatQsbEnabled
+                ? res.getDimensionPixelSize(R.dimen.qsb_widget_height) : 0;
         hotseatProfile = HotseatProfile.Factory.createHotseatProfile(
                 getDeviceProperties(),
                 res,
@@ -368,7 +376,8 @@ public class DeviceProfile {
                 // TODO(431261051) HotseatProfile is calculated before the WorkspaceProfile hence
                 //  this variable needs to be manually set here. A better way to handle this is
                 //  necessary.
-                res.getDimensionPixelSize(R.dimen.workspace_page_indicator_height)
+                res.getDimensionPixelSize(R.dimen.workspace_page_indicator_height),
+                qsbHeight
         );
 
         // Whether QSB might be inline in appropriate orientation (e.g. landscape).
@@ -599,6 +608,9 @@ public class DeviceProfile {
             DeviceProperties deviceProperties,
             boolean isScalableGrid
     ) {
+        if (!mIsHotseatQsbEnabled) {
+            return false;
+        }
         // For foldable (two panel), we inline the qsb if we have the screen open and we are in
         // either Landscape or Portrait. This cal also be disabled in the device_profile.xml
         boolean twoPanelCanInline = inv.inlineQsb[INDEX_TWO_PANEL_PORTRAIT]
@@ -1317,7 +1329,24 @@ public class DeviceProfile {
     }
 
     private int getAdditionalQsbSpace() {
+        if (!mIsHotseatQsbEnabled) {
+            return 0;
+        }
         return isQsbInline ? hotseatQsbWidth + hotseatBorderSpace : 0;
+    }
+
+    public int getHotseatQsbWidth() {
+        if (!mIsHotseatQsbEnabled) {
+            return 0;
+        }
+        if (hotseatQsbWidth > 0) {
+            return hotseatQsbWidth;
+        }
+        return calculateQsbWidth(hotseatBorderSpace);
+    }
+
+    public boolean isHotseatQsbEnabled() {
+        return mIsHotseatQsbEnabled;
     }
 
     /**
@@ -1335,6 +1364,9 @@ public class DeviceProfile {
      * Returns the number of pixels the QSB is translated from the bottom of the screen.
      */
     public int getQsbOffsetY() {
+        if (!mIsHotseatQsbEnabled) {
+            return 0;
+        }
         if (isQsbInline) {
             return getHotseatBarBottomPadding()
                     - ((getHotseatProfile().getQsbHeight() - hotseatCellHeightPx) / 2);

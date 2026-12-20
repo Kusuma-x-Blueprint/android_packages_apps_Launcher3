@@ -58,6 +58,7 @@ data class HotseatProfile(
             isVerticalBarLayout: Boolean,
             responsiveHotseatSpec: CalculatedHotseatSpec?,
             workspacePageIndicatorHeight: Int,
+            qsbHeight: Int,
         ): HotseatProfile {
             val areNavButtonsInline = isTaskbarPresent && !deviceProperties.isGestureMode
             var inlineNavButtonsEndSpacingPx = 0
@@ -88,8 +89,9 @@ data class HotseatProfile(
             val hotseatBarWorkspaceSpacePx =
                 if (responsiveHotseatSpec != null) 0
                 else res.getDimensionPixelSize(R.dimen.dynamic_grid_hotseat_side_padding)
-            val hotseatQsbHeight = res.getDimensionPixelSize(R.dimen.qsb_widget_height)
-            val hotseatQsbShadowHeight = res.getDimensionPixelSize(R.dimen.qsb_shadow_height)
+            val hotseatQsbHeight = qsbHeight
+            val hotseatQsbShadowHeight =
+                if (qsbHeight > 0) res.getDimensionPixelSize(R.dimen.qsb_shadow_height) else 0
 
             return HotseatProfile(
                 areNavButtonsInline = areNavButtonsInline,
