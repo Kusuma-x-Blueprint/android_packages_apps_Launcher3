@@ -266,14 +266,16 @@ constructor(
             }
         }
 
-        widgetWeather = buildWeatherTarget(weatherIconView, temperatureText)
-        widgetCard = buildCardTarget(cardIconView, titleView, subtitleView, subtitle2View)
+        widgetWeather = buildWeatherTarget(weatherIconView, temperatureText, appWidgetHostView)
+        widgetCard =
+            buildCardTarget(cardIconView, titleView, subtitleView, subtitle2View, appWidgetHostView)
         dispatchState()
     }
 
     private fun buildWeatherTarget(
         weatherIconView: ImageView?,
         temperatureView: TextView?,
+        root: ViewGroup,
     ): SmartspaceTarget? {
         val bitmap = extractBitmap(weatherIconView) ?: return null
         val temperature = temperatureView?.text?.toString()?.trim()
@@ -281,13 +283,13 @@ constructor(
             return null
         }
 
-        val pendingIntent = extractPendingIntent(temperatureView.parent as? View)
-        val fallbackIntent = Intent().setComponent(WEATHER_COMPONENT)
+        val pendingIntent =
+            findPendingIntent(temperatureView, root)
+                ?: findPendingIntent(weatherIconView, root)
         val action =
             SmartspaceAction.Builder("googleWidgetWeatherAction", temperature)
                 .setIcon(Icon.createWithBitmap(bitmap))
                 .setPendingIntent(pendingIntent)
-                .setIntent(fallbackIntent)
                 .build()
 
         return SmartspaceTarget.Builder(
@@ -305,6 +307,7 @@ constructor(
         titleView: TextView?,
         subtitleView: TextView?,
         subtitle2View: TextView?,
+        root: ViewGroup,
     ): SmartspaceTarget? {
         val bitmap = extractBitmap(cardIconView) ?: return null
         if (titleView == null || subtitleView == null) return null
@@ -314,8 +317,7 @@ constructor(
                 if (subtitle2View != null) " ${subtitleView.text}" else ""
         val subtitle = (subtitle2View ?: subtitleView).text
         val pendingIntent =
-            extractPendingIntent(titleView.parent?.parent?.parent as? View)
-                ?: extractPendingIntent(titleView.parent as? View)
+            findPendingIntent(titleView, root) ?: findPendingIntent(subtitleView, root)
 
         val action =
             SmartspaceAction.Builder("googleWidgetCardAction", title)
@@ -351,9 +353,16 @@ constructor(
     private fun extractBitmap(imageView: ImageView?): Bitmap? =
         (imageView?.drawable as? BitmapDrawable)?.bitmap
 
-    private fun extractPendingIntent(view: View?): PendingIntent? {
-        if (view == null || pendingIntentTagId == 0) return null
-        return view.getTag(pendingIntentTagId) as? PendingIntent
+    private fun findPendingIntent(startView: View?, root: ViewGroup): PendingIntent? {
+        if (pendingIntentTagId == 0) return null
+        var current: View? = startView
+        while (current != null) {
+            val pi = current.getTag(pendingIntentTagId) as? PendingIntent
+            if (pi != null) return pi
+            if (current === root) break
+            current = current.parent as? View
+        }
+        return null
     }
 
     private fun looksLikeTemperature(text: String): Boolean {
@@ -388,10 +397,7 @@ constructor(
         private const val GSA_PACKAGE = "com.google.android.googlequicksearchbox"
         private const val WIDGET_CLASS_NAME =
             "com.google.android.apps.gsa.staticplugins.smartspace.widget.SmartspaceWidgetProvider"
-        private const val GSA_WEATHER_ACTIVITY =
-            "com.google.android.apps.search.weather.WeatherExportedActivity"
         private val WIDGET_COMPONENT = ComponentName(GSA_PACKAGE, WIDGET_CLASS_NAME)
-        private val WEATHER_COMPONENT = ComponentName(GSA_PACKAGE, GSA_WEATHER_ACTIVITY)
 
         @JvmField
         val INSTANCE = DaggerSingletonObject(LauncherAppComponent::getSmartspaceRepository)
