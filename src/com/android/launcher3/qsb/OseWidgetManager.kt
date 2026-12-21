@@ -41,6 +41,7 @@ import com.android.launcher3.qsb.OSEManager.Companion.OSE_LOOPER
 import com.android.launcher3.qsb.OSEManager.OSEInfo
 import com.android.launcher3.qsb.QsbAppWidgetHost.Callbacks
 import com.android.launcher3.util.DaggerSingletonTracker
+import com.android.launcher3.util.LockedUserState
 import com.android.launcher3.util.MutableListenableRef
 import com.android.launcher3.util.PackageUserKey
 import com.android.launcher3.widget.WidgetManagerHelper
@@ -73,6 +74,7 @@ constructor(
     private val executor = OSE_LOOPER
 
     private var lastOseInfo: OSEInfo? = null
+    private var isListening = false
 
     init {
         widgetHost.setCallbacks(
@@ -84,16 +86,29 @@ constructor(
                 override fun onViewsChanged(views: RemoteViews?) = mutableViews.dispatchValue(views)
             }
         )
+
+        val lockedUserState = LockedUserState.get(context)
+        val onUserUnlocked = Runnable { startWidgetHost(oseManager, tracker) }
+        lockedUserState.runOnUserUnlocked(onUserUnlocked)
+        tracker.addCloseable {
+            lockedUserState.removeOnUserUnlockedRunnable(onUserUnlocked)
+            if (isListening) {
+                isListening = false
+                widgetHost.stopListening()
+            }
+        }
+    }
+
+    private fun startWidgetHost(oseManager: OSEManager, tracker: DaggerSingletonTracker) {
+        if (isListening) return
         widgetHost.startListening()
+        isListening = true
 
         tracker.addCloseable(oseManager.oseInfo.forEach(executor, this::handleOseInfoUpdate))
 
         val idpListener = OnIDPChangeListener { updateWidgetSizeAsync() }
         idp.addOnChangeListener(idpListener)
-        tracker.addCloseable {
-            idp.removeOnChangeListener(idpListener)
-            widgetHost.stopListening()
-        }
+        tracker.addCloseable { idp.removeOnChangeListener(idpListener) }
 
         try {
             val prefs = LauncherPrefs.get(context)
