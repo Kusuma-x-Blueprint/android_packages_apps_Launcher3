@@ -38,6 +38,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.ListView
 import android.widget.RemoteViews
 import android.widget.TextView
 import com.android.launcher3.LauncherPrefChangeListener
@@ -252,6 +253,7 @@ constructor(
         var titleView: TextView? = null
         var subtitleView: TextView? = null
         var subtitle2View: TextView? = null
+        var cardRoot: ViewGroup = appWidgetHostView
 
         if (images.isNotEmpty()) {
             weatherIconView = images.last()
@@ -264,11 +266,25 @@ constructor(
             if (texts.size > 3) {
                 subtitle2View = texts[2]
             }
+        } else {
+            // TNG widget has smartspace content in a ListView
+            findFirstListView(appWidgetHostView)?.let { listView ->
+                val adapter = listView.adapter ?: return@let
+                if (adapter.count == 0) return@let
+                val itemView = adapter.getView(0, null, listView) as? ViewGroup ?: return@let
+                val lvTexts = mutableListOf<TextView>()
+                val lvImages = mutableListOf<ImageView>()
+                collectViews(itemView, lvTexts, lvImages)
+                cardIconView = lvImages.firstOrNull()
+                titleView = lvTexts.getOrNull(0)
+                subtitleView = lvTexts.getOrNull(1)
+                cardRoot = itemView
+            }
         }
 
         widgetWeather = buildWeatherTarget(weatherIconView, temperatureText, appWidgetHostView)
         widgetCard =
-            buildCardTarget(cardIconView, titleView, subtitleView, subtitle2View, appWidgetHostView)
+            buildCardTarget(cardIconView, titleView, subtitleView, subtitle2View, cardRoot)
         dispatchState()
     }
 
@@ -348,6 +364,17 @@ constructor(
                 is ViewGroup -> collectViews(child, texts, images)
             }
         }
+    }
+
+    private fun findFirstListView(group: ViewGroup): ListView? {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is ListView) return child
+            if (child is ViewGroup) {
+                findFirstListView(child)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun extractBitmap(imageView: ImageView?): Bitmap? =
