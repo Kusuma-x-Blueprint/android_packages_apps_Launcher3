@@ -390,7 +390,9 @@ public class DeviceProfile {
 
         if (!isVerticalBarLayout()) {
             // Have a little space between the inset and the QSB
-            if (mInsets.bottom + minQsbMargin > hotseatBarBottomSpace) {
+            if (mInsets.bottom == 0) {
+                hotseatBarBottomSpacePx = res.getDimensionPixelSize(R.dimen.min_qsb_margin) * 2;
+            } else if (mInsets.bottom + minQsbMargin > hotseatBarBottomSpace) {
                 hotseatBarBottomSpacePx = mInsets.bottom + minQsbMargin;
             } else {
                 hotseatBarBottomSpacePx = hotseatBarBottomSpace;
