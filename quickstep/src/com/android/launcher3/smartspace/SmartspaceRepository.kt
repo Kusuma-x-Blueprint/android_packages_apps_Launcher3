@@ -51,6 +51,7 @@ import com.android.launcher3.util.DaggerSingletonObject
 import com.android.launcher3.util.DaggerSingletonTracker
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 import com.android.launcher3.util.SafeCloseable
+import com.android.launcher3.util.SandboxContext
 import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 
@@ -106,28 +107,30 @@ constructor(
     }
 
     init {
-        val filter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addAction(Intent.ACTION_PACKAGE_REPLACED)
-                addAction(Intent.ACTION_PACKAGE_CHANGED)
-                addDataScheme("package")
+        if (context !is SandboxContext) {
+            val filter =
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_PACKAGE_ADDED)
+                    addAction(Intent.ACTION_PACKAGE_REMOVED)
+                    addAction(Intent.ACTION_PACKAGE_REPLACED)
+                    addAction(Intent.ACTION_PACKAGE_CHANGED)
+                    addDataScheme("package")
+                }
+            context.registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
+            tracker.addCloseable {
+                try {
+                    context.unregisterReceiver(packageReceiver)
+                } catch (_: IllegalArgumentException) {}
             }
-        context.registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
-        tracker.addCloseable {
+
             try {
-                context.unregisterReceiver(packageReceiver)
-            } catch (_: IllegalArgumentException) {}
+                prefs.addListener(prefListener, SMARTSPACE_ENABLED)
+                tracker.addCloseable { prefs.removeListener(prefListener, SMARTSPACE_ENABLED) }
+            } catch (_: IllegalStateException) {}
+
+            tracker.addCloseable { MAIN_EXECUTOR.execute { clearWidgetBinding() } }
+            MAIN_EXECUTOR.execute { refreshWidgetBinding() }
         }
-
-        try {
-            prefs.addListener(prefListener, SMARTSPACE_ENABLED)
-            tracker.addCloseable { prefs.removeListener(prefListener, SMARTSPACE_ENABLED) }
-        } catch (_: IllegalStateException) {}
-
-        tracker.addCloseable { MAIN_EXECUTOR.execute { clearWidgetBinding() } }
-        MAIN_EXECUTOR.execute { refreshWidgetBinding() }
     }
 
     fun addListener(listener: Listener): SafeCloseable {
