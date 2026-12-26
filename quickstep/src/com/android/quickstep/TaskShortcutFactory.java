@@ -563,6 +563,7 @@ public interface TaskShortcutFactory {
 
         @Override
         public void onClick(View view) {
+            dismissTaskMenuView();
             boolean locked = TaskLockUtils.toggleLock(mContext, mPackageName);
             Toast.makeText(mContext, locked ? R.string.lock_app : R.string.unlock_app,
                     Toast.LENGTH_SHORT).show();
