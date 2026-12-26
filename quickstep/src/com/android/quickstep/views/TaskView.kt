@@ -106,6 +106,7 @@ import com.android.quickstep.util.GroupTask
 import com.android.quickstep.util.RecentsOrientedState
 import com.android.quickstep.util.SingleTask
 import com.android.quickstep.util.TaskCornerRadius
+import com.android.quickstep.util.TaskLockUtils
 import com.android.quickstep.util.TaskRemovedDuringLaunchListener
 import com.android.quickstep.util.isExternalDisplay
 import com.android.quickstep.util.safeDisplayId
@@ -1399,9 +1400,16 @@ constructor(
                 if (state is TaskData.Data) {
                     setIcon(container.iconView, state.icon)
                     container.iconView.setText(state.title)
+                    (container.iconView as? IconAppChipView)?.setLocked(
+                        TaskLockUtils.isPackageLocked(
+                            context,
+                            TaskLockUtils.getPackageName(container.task),
+                        )
+                    )
                 } else {
                     setIcon(container.iconView, null)
                     container.iconView.setText(null)
+                    (container.iconView as? IconAppChipView)?.setLocked(false)
                 }
             }
         }
@@ -1410,6 +1418,12 @@ constructor(
         setIcon(taskContainer.iconView, taskContainer.task.icon)
         if (enableOverviewIconMenu()) {
             taskContainer.iconView.setText(taskContainer.task.title)
+            (taskContainer.iconView as? IconAppChipView)?.setLocked(
+                TaskLockUtils.isPackageLocked(
+                    context,
+                    TaskLockUtils.getPackageName(taskContainer.task),
+                )
+            )
         }
         taskContainer.digitalWellBeingToast?.initialize()
     }
@@ -1418,6 +1432,7 @@ constructor(
         setIcon(taskContainer.iconView, null)
         if (enableOverviewIconMenu()) {
             taskContainer.iconView.setText(null)
+            (taskContainer.iconView as? IconAppChipView)?.setLocked(false)
         }
     }
 

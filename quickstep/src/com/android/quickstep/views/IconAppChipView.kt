@@ -63,7 +63,9 @@ constructor(
 
     private var iconView: IconView? = null
     private var iconArrowView: ImageView? = null
+    private var iconLockView: ImageView? = null
     private var menuAnchorView: View? = null
+    private var isLocked: Boolean = false
 
     // Two textview so we can ellipsize the collapsed view and crossfade on expand to the full name.
     private var appTitle: TextView? = null
@@ -111,6 +113,10 @@ constructor(
         resources.getDimension(R.dimen.task_thumbnail_icon_menu_elevation)
     private val arrowSize =
         resources.getDimensionPixelSize(R.dimen.task_thumbnail_icon_menu_arrow_size)
+    private val lockIconSize =
+        resources.getDimensionPixelSize(R.dimen.task_thumbnail_icon_menu_lock_size)
+    private val lockIconMarginEnd =
+        resources.getDimensionPixelSize(R.dimen.task_thumbnail_icon_menu_lock_margin)
     private val iconViewDrawableExpandedSize =
         resources.getDimensionPixelSize(R.dimen.task_thumbnail_icon_menu_app_icon_expanded_size)
     private val focusBorderWidth =
@@ -227,8 +233,18 @@ constructor(
         super.onFinishInflate()
         iconView = findViewById(R.id.icon_view)
         appTitle = findViewById(R.id.icon_title)
+        iconLockView = findViewById(R.id.icon_lock)
         iconArrowView = findViewById(R.id.icon_arrow)
         menuAnchorView = findViewById(R.id.icon_view_menu_anchor)
+    }
+
+    fun setLocked(locked: Boolean) {
+        if (isLocked == locked) return
+        isLocked = locked
+        iconLockView?.visibility = if (locked) VISIBLE else GONE
+        if (appTitle != null) {
+            updateChipSize()
+        }
     }
 
     override fun setText(text: CharSequence?) {
@@ -317,9 +333,17 @@ constructor(
             calculateCollapsedTextWidth(collapsedBackgroundBounds.width())
         appTitle?.layoutParams = iconTextCollapsedParams
 
+        // Layout Params for the Icon Lock View
+        val arrowMarginStart = collapsedBackgroundBounds.right - arrowMarginEnd - arrowSize
+        iconLockView?.let { lockView ->
+            val iconLockParams = lockView.layoutParams as LayoutParams
+            val lockMarginStart = arrowMarginStart - lockIconMarginEnd - lockIconSize
+            orientationHandler.setIconAppChipChildrenParams(iconLockParams, lockMarginStart)
+            lockView.layoutParams = iconLockParams
+        }
+
         // Layout Params for the Icon Arrow View
         val iconArrowParams = iconArrowView!!.layoutParams as LayoutParams
-        val arrowMarginStart = collapsedBackgroundBounds.right - arrowMarginEnd - arrowSize
         orientationHandler.setIconAppChipChildrenParams(iconArrowParams, arrowMarginStart)
         iconArrowView!!.pivotY = iconArrowParams.height / 2f
         iconArrowView!!.layoutParams = iconArrowParams
@@ -355,25 +379,30 @@ constructor(
      * @return The calculated width available for the collapsed text (app name).
      */
     private fun calculateCollapsedTextWidth(width: Int): Int {
+        val lockSpace = if (isLocked) lockIconSize + lockIconMarginEnd else 0
         val collapsedTextWidth =
             (width -
                 iconViewMarginStart -
                 appIconSize -
                 arrowSize -
+                lockSpace -
                 appNameHorizontalMarginCollapsed -
                 arrowMarginEnd)
 
-        val spaceLeftForText = maxWidth - minWidthAllowed
+        val spaceLeftForText = maxWidth - minWidthAllowed - lockSpace
         return minOf(collapsedTextWidth, spaceLeftForText).coerceAtLeast(0)
     }
 
-    private fun calculateExpandedTextWidth(width: Int): Int =
-        width -
+    private fun calculateExpandedTextWidth(width: Int): Int {
+        val lockSpace = if (isLocked) lockIconSize + lockIconMarginEnd else 0
+        return (width -
             iconViewMarginStart -
             iconViewDrawableExpandedSize -
             arrowSize -
+            lockSpace -
             appNameHorizontalMarginExpanded -
-            arrowMarginEnd
+            arrowMarginEnd).coerceAtLeast(0)
+    }
 
     override fun setIconColorTint(color: Int, amount: Float) {
         // RecentsView's COLOR_TINT animates between 0 and 0.5f, we want to hide the app chip menu.
@@ -466,6 +495,7 @@ constructor(
                 ObjectAnimator.ofFloat(iconView, SCALE_X, iconViewScaling),
                 ObjectAnimator.ofFloat(iconView, SCALE_Y, iconViewScaling),
                 ObjectAnimator.ofFloat(appTitle, TRANSLATION_X, textTranslationXWithRtl),
+                ObjectAnimator.ofFloat(iconLockView, TRANSLATION_X, arrowTranslationWithRtl),
                 ObjectAnimator.ofFloat(iconArrowView, TRANSLATION_X, arrowTranslationWithRtl),
                 ObjectAnimator.ofFloat(iconArrowView, SCALE_Y, -1f),
             )
@@ -498,6 +528,7 @@ constructor(
                 backgroundAnimator,
                 ObjectAnimator.ofFloat(iconView, SCALE_PROPERTY, 1f),
                 ObjectAnimator.ofFloat(appTitle, TRANSLATION_X, 0f),
+                ObjectAnimator.ofFloat(iconLockView, TRANSLATION_X, 0f),
                 ObjectAnimator.ofFloat(iconArrowView, TRANSLATION_X, 0f),
                 ObjectAnimator.ofFloat(iconArrowView, SCALE_Y, 1f),
             )
@@ -650,6 +681,7 @@ constructor(
     fun reset() {
         setText(null)
         drawable = null
+        setLocked(false)
     }
 
     override fun asView(): View = this

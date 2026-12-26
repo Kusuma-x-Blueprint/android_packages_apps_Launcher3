@@ -69,6 +69,15 @@
         style="@style/IconAppChipMenuTextStyle" />
 
     <ImageView
+        android:id="@+id/icon_lock"
+        android:layout_width="@dimen/task_thumbnail_icon_menu_lock_size"
+        android:layout_height="@dimen/task_thumbnail_icon_menu_lock_size"
+        android:src="@drawable/recents_locked"
+        android:tint="@color/materialColorOnSurface"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <ImageView
         android:id="@+id/icon_arrow"
         android:layout_width="@dimen/task_thumbnail_icon_menu_arrow_size"
         android:layout_height="@dimen/task_thumbnail_icon_menu_arrow_size"

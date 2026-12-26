@@ -57,6 +57,7 @@ import com.android.launcher3.views.ActivityContext;
 import com.android.quickstep.orientation.RecentsPagedOrientationHandler;
 import com.android.quickstep.util.TaskLockUtils;
 import com.android.quickstep.views.GroupedTaskView;
+import com.android.quickstep.views.IconAppChipView;
 import com.android.quickstep.views.RecentsView;
 import com.android.quickstep.views.RecentsViewContainer;
 import com.android.quickstep.views.TaskContainer;
@@ -547,6 +548,7 @@ public interface TaskShortcutFactory {
     };
 
     class LockAppSystemShortcut extends SystemShortcut<RecentsViewContainer> {
+        private final TaskContainer mTaskContainer;
         private final String mPackageName;
         private final int mUserId;
         private final Context mContext;
@@ -558,6 +560,7 @@ public interface TaskShortcutFactory {
                             ? R.string.action_unlock
                             : R.string.action_lock,
                     target, taskContainer.getItemInfo(), taskContainer.getTaskView());
+            mTaskContainer = taskContainer;
             mPackageName = packageName;
             mUserId = taskContainer.getTask().key.userId;
             mContext = context;
@@ -567,6 +570,9 @@ public interface TaskShortcutFactory {
         public void onClick(View view) {
             dismissTaskMenuView();
             boolean locked = TaskLockUtils.toggleLock(mContext, mPackageName);
+            if (mTaskContainer.getIconView() instanceof IconAppChipView chipView) {
+                chipView.setLocked(locked);
+            }
             CharSequence appTitle = TaskUtils.getTitle(mContext, mUserId, mPackageName);
             CharSequence displayName = (appTitle != null && appTitle.length() > 0)
                     ? appTitle

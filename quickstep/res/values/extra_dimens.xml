@@ -10,4 +10,8 @@
     <dimen name="smartspace_title_size">18sp</dimen>
     <dimen name="smartspace_subtitle_size">14sp</dimen>
     <dimen name="smartspace_subtitle_margin_top">5dp</dimen>
+
+    <!-- Recents task lock indicator -->
+    <dimen name="task_thumbnail_icon_menu_lock_size">16dp</dimen>
+    <dimen name="task_thumbnail_icon_menu_lock_margin">4dp</dimen>
 </resources>
