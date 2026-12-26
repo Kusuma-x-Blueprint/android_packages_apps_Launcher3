@@ -552,7 +552,10 @@ public interface TaskShortcutFactory {
 
         public LockAppSystemShortcut(Context context, RecentsViewContainer target,
                 TaskContainer taskContainer, String packageName) {
-            super(R.drawable.recents_locked, R.string.action_lock,
+            super(R.drawable.recents_locked,
+                    TaskLockUtils.isPackageLocked(context, packageName)
+                            ? R.string.action_unlock
+                            : R.string.action_lock,
                     target, taskContainer.getItemInfo(), taskContainer.getTaskView());
             mPackageName = packageName;
             mContext = context;

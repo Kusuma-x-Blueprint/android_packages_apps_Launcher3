@@ -13,7 +13,8 @@
     <string name="pref_show_hotseat_qsb_summary">At the bottom of your home screen</string>
 
     <!-- Lock -->
-    <string name="action_lock">Lock/Unlock app</string>
-    <string name="unlock_app">Unlocked app in recents</string>
-    <string name="lock_app">Locked app in recents</string>
+    <string name="action_lock">Keep open</string>
+    <string name="action_unlock">Allow closing</string>
+    <string name="lock_app">App will stay open in recents</string>
+    <string name="unlock_app">App can now be cleared</string>
 </resources>
