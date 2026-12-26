@@ -548,6 +548,7 @@ public interface TaskShortcutFactory {
 
     class LockAppSystemShortcut extends SystemShortcut<RecentsViewContainer> {
         private final String mPackageName;
+        private final int mUserId;
         private final Context mContext;
 
         public LockAppSystemShortcut(Context context, RecentsViewContainer target,
@@ -558,6 +559,7 @@ public interface TaskShortcutFactory {
                             : R.string.action_lock,
                     target, taskContainer.getItemInfo(), taskContainer.getTaskView());
             mPackageName = packageName;
+            mUserId = taskContainer.getTask().key.userId;
             mContext = context;
         }
 
@@ -565,8 +567,14 @@ public interface TaskShortcutFactory {
         public void onClick(View view) {
             dismissTaskMenuView();
             boolean locked = TaskLockUtils.toggleLock(mContext, mPackageName);
-            Toast.makeText(mContext, locked ? R.string.lock_app : R.string.unlock_app,
-                    Toast.LENGTH_SHORT).show();
+            CharSequence appTitle = TaskUtils.getTitle(mContext, mUserId, mPackageName);
+            CharSequence displayName = (appTitle != null && appTitle.length() > 0)
+                    ? appTitle
+                    : mPackageName;
+            String message = mContext.getString(
+                    locked ? R.string.lock_app : R.string.unlock_app,
+                    displayName);
+            Toast.makeText(mContext, message, Toast.LENGTH_SHORT).show();
         }
     }
 }

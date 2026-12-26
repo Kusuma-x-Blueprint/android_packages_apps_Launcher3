@@ -15,6 +15,6 @@
     <!-- Lock -->
     <string name="action_lock">Keep open</string>
     <string name="action_unlock">Allow closing</string>
-    <string name="lock_app">App will stay open in recents</string>
-    <string name="unlock_app">App can now be cleared</string>
+    <string name="lock_app">%1$s will stay open in recents</string>
+    <string name="unlock_app">%1$s can now be cleared</string>
 </resources>
