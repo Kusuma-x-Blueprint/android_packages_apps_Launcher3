@@ -33,7 +33,6 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.RemoteException;
-import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -56,6 +55,7 @@ import com.android.launcher3.util.SplitConfigurationOptions;
 import com.android.launcher3.util.SplitConfigurationOptions.SplitPositionOption;
 import com.android.launcher3.views.ActivityContext;
 import com.android.quickstep.orientation.RecentsPagedOrientationHandler;
+import com.android.quickstep.util.TaskLockUtils;
 import com.android.quickstep.views.GroupedTaskView;
 import com.android.quickstep.views.RecentsView;
 import com.android.quickstep.views.RecentsViewContainer;
@@ -68,8 +68,6 @@ import com.android.systemui.shared.recents.view.RecentsTransition;
 import com.android.systemui.shared.system.ActivityManagerWrapper;
 import com.android.wm.shell.shared.desktopmode.DesktopModeStatus;
 
-import java.util.Arrays;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
@@ -388,7 +386,10 @@ public interface TaskShortcutFactory {
         @Override
         public List<SystemShortcut> getShortcuts(RecentsViewContainer container,
                 TaskContainer taskContainer) {
-            String packageName = taskContainer.getTask().getTopComponent().getPackageName();
+            String packageName = TaskLockUtils.getPackageName(taskContainer.getTask());
+            if (packageName == null) {
+                return null;
+            }
             Context context = taskContainer.getTaskView().getContext();
             return Collections.singletonList(new LockAppSystemShortcut(
                         context, container, taskContainer, packageName));
@@ -546,50 +547,22 @@ public interface TaskShortcutFactory {
     };
 
     class LockAppSystemShortcut extends SystemShortcut<RecentsViewContainer> {
-        private static final String TAG = "LockAppSystemShortcut";
-        private final Task mTask;
         private final String mPackageName;
-        List<String> mLockedTasks = new ArrayList<>();
-        private String mStartPkg, mEndPkg;
-        private Context mContext;
+        private final Context mContext;
 
-        public LockAppSystemShortcut(Context context, RecentsViewContainer target, TaskContainer taskContainer, String packageName) {
+        public LockAppSystemShortcut(Context context, RecentsViewContainer target,
+                TaskContainer taskContainer, String packageName) {
             super(R.drawable.recents_locked, R.string.action_lock,
                     target, taskContainer.getItemInfo(), taskContainer.getTaskView());
-            mTask = taskContainer.getTask();
             mPackageName = packageName;
             mContext = context;
-
-            String lockedTasks = Settings.System.getStringForUser(
-                    mContext.getContentResolver(),
-                    Settings.System.RECENTS_LOCKED_TASKS,
-                    UserHandle.USER_CURRENT);
-
-            if (mLockedTasks.size() == 0 && lockedTasks != null && !lockedTasks.isEmpty()) {
-                mLockedTasks = new ArrayList<String>(Arrays.asList(lockedTasks.split(",")));
-            }
         }
 
         @Override
         public void onClick(View view) {
-            if (mPackageName != null) {
-                if (mTask != null) {
-                    if (mLockedTasks.contains(mPackageName)) {
-                        mLockedTasks.remove(mPackageName);
-                        Toast unlockApp = Toast.makeText(mContext, R.string.unlock_app,
-                            Toast.LENGTH_SHORT);
-                        unlockApp.show();
-                    } else {
-                        mLockedTasks.add(mPackageName);
-                        Toast lockApp = Toast.makeText(mContext, R.string.lock_app,
-                            Toast.LENGTH_SHORT);
-                        lockApp.show();
-                    }
-                }
-            }
-           Settings.System.putStringForUser(mContext.getContentResolver(),
-           Settings.System.RECENTS_LOCKED_TASKS, String.join(",", mLockedTasks),
-                UserHandle.USER_CURRENT);
+            boolean locked = TaskLockUtils.toggleLock(mContext, mPackageName);
+            Toast.makeText(mContext, locked ? R.string.lock_app : R.string.unlock_app,
+                    Toast.LENGTH_SHORT).show();
         }
     }
 }

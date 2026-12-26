@@ -37,6 +37,7 @@ import com.android.launcher3.util.OverviewReleaseFlags.enableGridOnlyOverview
 import com.android.launcher3.views.ActivityContext
 import com.android.quickstep.SystemUiProxy
 import com.android.quickstep.util.TaskGridNavHelper
+import com.android.quickstep.util.TaskLockUtils
 import com.android.quickstep.views.RecentsView.RECENTS_SCALE_PROPERTY
 import com.android.quickstep.views.TaskView.Companion.GRID_END_TRANSLATION_X
 import com.android.systemui.shared.system.ActivityManagerWrapper
@@ -322,34 +323,97 @@ constructor(
 
     /** Dismisses all */
     fun dismissAllTasks() {
-        val allDismissSprings =
-            recentsView.mUtils.taskViews
+        val (lockedTaskViews, unlockedTaskViews) =
+            recentsView.mUtils.taskViews.partition { taskView ->
+                TaskLockUtils.isTaskLocked(recentsView.context, taskView)
+            }
+
+        if (lockedTaskViews.isEmpty()) {
+            val allDismissSprings =
+                recentsView.mUtils.taskViews
+                    .reversed()
+                    .filter { taskView -> recentsView.isTaskViewVisible(taskView) }
+                    .mapNotNull { createDismissedTaskViewSpringAnimation(it) }
+            SpringSet(SpringAnimation(FloatValueHolder()).setSpring(SpringForce(1f)))
+                .playTogether(allDismissSprings)
+                .addEndListener {
+                    with(recentsView) {
+                        // Remove desktops first, since desks can be empty (so they have no recent
+                        // tasks), and closing all tasks on a desk doesn't always necessarily mean that
+                        // the desk will be removed. So, there are no guarantees that the below call to
+                        // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
+                        systemUiProxy.removeAllDesks(DesktopModeTransitionSource.RECENTS)
+
+                        // Remove all the task views now
+                        finishRecentsAnimation(/* toHome */ true, /* shouldPip */ false) {
+                            uiHelperExecutor.execute { activityManagerWrapper.removeAllRecentTasks() }
+                            removeAllTaskViews()
+                            if (!mUtils.isInDesktopFirstMode()) {
+                                startHome()
+                            }
+                            onDismissAnimationEnds()
+                            InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
+                        }
+                    }
+                }
+                .start()
+            return
+        }
+
+        if (unlockedTaskViews.isEmpty()) {
+            recentsView.onDismissAnimationEnds()
+            InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
+            return
+        }
+
+        val hasRunningUnlockedTask = unlockedTaskViews.any { it.isRunningTask }
+        val onFinishUnlockedDismiss = {
+            with(recentsView) {
+                resetTaskVisuals()
+                mAnyTaskHasBeenDismissed = true
+                unlockedTaskViews.forEach { taskView ->
+                    val groupTask = taskView.groupTask
+                    if (groupTask != null) {
+                        removeGroupTaskInternal(groupTask)
+                    }
+                    removeViewInLayout(taskView)
+                    mTopRowIdSet.remove(taskView.taskViewId)
+                    taskView.isBeingDismissed = false
+                }
+                updateCurveProperties()
+                loadVisibleTaskData(TaskView.FLAG_UPDATE_ALL)
+                updateUiAfterTaskRemoval(
+                    dismissedTaskView = null,
+                    pageToSnapTo = 0,
+                )
+                InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
+            }
+        }
+        val finishRemoval = {
+            if (recentsView.enableDrawingLiveTile && hasRunningUnlockedTask) {
+                recentsView.finishRecentsAnimation(
+                    /* toHome */ true,
+                    /* shouldPip */ false,
+                    onFinishUnlockedDismiss,
+                )
+            } else {
+                onFinishUnlockedDismiss()
+            }
+        }
+
+        val unlockedDismissSprings =
+            unlockedTaskViews
                 .reversed()
                 .filter { taskView -> recentsView.isTaskViewVisible(taskView) }
                 .mapNotNull { createDismissedTaskViewSpringAnimation(it) }
-        SpringSet(SpringAnimation(FloatValueHolder()).setSpring(SpringForce(1f)))
-            .playTogether(allDismissSprings)
-            .addEndListener {
-                with(recentsView) {
-                    // Remove desktops first, since desks can be empty (so they have no recent
-                    // tasks), and closing all tasks on a desk doesn't always necessarily mean that
-                    // the desk will be removed. So, there are no guarantees that the below call to
-                    // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
-                    systemUiProxy.removeAllDesks(DesktopModeTransitionSource.RECENTS)
-
-                    // Remove all the task views now
-                    finishRecentsAnimation(/* toHome */ true, /* shouldPip */ false) {
-                        uiHelperExecutor.execute { activityManagerWrapper.removeAllRecentTasks() }
-                        removeAllTaskViews()
-                        if (!mUtils.isInDesktopFirstMode()) {
-                            startHome()
-                        }
-                        onDismissAnimationEnds()
-                        InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
-                    }
-                }
-            }
-            .start()
+        if (unlockedDismissSprings.isEmpty()) {
+            finishRemoval()
+        } else {
+            SpringSet(SpringAnimation(FloatValueHolder()).setSpring(SpringForce(1f)))
+                .playTogether(unlockedDismissSprings)
+                .addEndListener { finishRemoval() }
+                .start()
+        }
     }
 
     /** Bounce neighboring tasks due to a canceled dismiss or the reflow of tasks after dismiss. */

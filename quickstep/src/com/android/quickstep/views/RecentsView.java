@@ -239,6 +239,7 @@ import com.android.quickstep.util.SplitTask;
 import com.android.quickstep.util.SurfaceTransaction;
 import com.android.quickstep.util.SurfaceTransactionApplier;
 import com.android.quickstep.util.TaskGridNavHelper;
+import com.android.quickstep.util.TaskLockUtils;
 import com.android.quickstep.util.TaskViewSimulator;
 import com.android.quickstep.util.TaskVisualsChangeListener;
 import com.android.quickstep.util.TransformParams;
@@ -4503,28 +4504,75 @@ public abstract class RecentsView<
         }
         PendingAnimation anim = new PendingAnimation(duration);
 
+        List<TaskView> unlockedTaskViews = new ArrayList<>();
+        boolean hasLockedTask = false;
+        boolean hasRunningUnlockedTask = false;
         for (TaskView taskView : getTaskViews()) {
-            addDismissedTaskAnimations(taskView, duration, anim);
+            if (TaskLockUtils.isTaskLocked(getContext(), taskView)) {
+                hasLockedTask = true;
+            } else {
+                unlockedTaskViews.add(taskView);
+                if (taskView.isRunningTask()) {
+                    hasRunningUnlockedTask = true;
+                }
+                addDismissedTaskAnimations(taskView, duration, anim);
+            }
         }
 
+        final boolean finalHasLockedTask = hasLockedTask;
+        final boolean finalHasRunningUnlockedTask = hasRunningUnlockedTask;
         mPendingAnimation = anim;
         mPendingAnimation.addEndListener(isSuccess -> {
             if (isSuccess) {
-                // Remove desktops first, since desks can be empty (so they have no recent tasks),
-                // and closing all tasks on a desk doesn't always necessarily mean that the desk
-                // will be removed. So, there are no guarantees that the below call to
-                // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
-                SystemUiProxy.INSTANCE.get(getContext()).removeAllDesks(
-                        DesktopModeTransitionSource.RECENTS);
+                if (!finalHasLockedTask) {
+                    // Remove desktops first, since desks can be empty (so they have no recent tasks),
+                    // and closing all tasks on a desk doesn't always necessarily mean that the desk
+                    // will be removed. So, there are no guarantees that the below call to
+                    // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
+                    SystemUiProxy.INSTANCE.get(getContext()).removeAllDesks(
+                            DesktopModeTransitionSource.RECENTS);
 
-                // Remove all the task views now
-                finishRecentsAnimation(true /* toHome */, false /* shouldPip */, () -> {
-                    UI_HELPER_EXECUTOR.getHandler().post(
-                            ActivityManagerWrapper.getInstance()::removeAllRecentTasks);
-                    removeAllTaskViews();
-                    startHome();
+                    // Remove all the task views now
+                    finishRecentsAnimation(true /* toHome */, false /* shouldPip */, () -> {
+                        UI_HELPER_EXECUTOR.getHandler().post(
+                                ActivityManagerWrapper.getInstance()::removeAllRecentTasks);
+                        removeAllTaskViews();
+                        startHome();
+                        InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL);
+                    });
+                } else if (!unlockedTaskViews.isEmpty()) {
+                    Runnable finishUnlockedRemoval = () -> {
+                        resetTaskVisuals();
+                        mAnyTaskHasBeenDismissed = true;
+                        for (TaskView taskView : unlockedTaskViews) {
+                            GroupTask groupTask = taskView.getGroupTask();
+                            if (groupTask != null) {
+                                removeGroupTaskInternal(groupTask);
+                            }
+                            removeViewInLayout(taskView);
+                            mTopRowIdSet.remove(taskView.getTaskViewId());
+                            taskView.setBeingDismissed(false);
+                        }
+                        updateTaskSize();
+                        mUtils.updateChildTaskOrientations();
+                        updateScrollSynchronously();
+                        setCurrentPage(0);
+                        updateCurveProperties();
+                        loadVisibleTaskData(TaskView.FLAG_UPDATE_ALL);
+                        updateCurrentTaskActionsVisibility();
+                        onDismissAnimationEnds();
+                        InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL);
+                    };
+                    if (getEnableDrawingLiveTile() && finalHasRunningUnlockedTask) {
+                        finishRecentsAnimation(true /* toHome */, false /* shouldPip */,
+                                finishUnlockedRemoval);
+                    } else {
+                        finishUnlockedRemoval.run();
+                    }
+                } else {
+                    onDismissAnimationEnds();
                     InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL);
-                });
+                }
             }
             mPendingAnimation = null;
         });
