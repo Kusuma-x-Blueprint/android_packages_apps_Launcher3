@@ -17,10 +17,4 @@
     <string name="action_unlock">Allow closing</string>
     <string name="lock_app">%1$s will stay open in recents</string>
     <string name="unlock_app">%1$s can now be cleared</string>
-
-    <!-- Icon pack -->
-    <string name="icon_pack_title">Icon pack</string>
-    <string name="icon_pack_default_label">Default</string>
-    <string name="icon_pack_add">Install more</string>
-    <string name="icon_pack_no_market">There\'s no available app store</string>
 </resources>

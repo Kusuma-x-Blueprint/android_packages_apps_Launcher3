@@ -2,12 +2,9 @@ package com.android.launcher3.customization;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
 
 import com.android.launcher3.BuildConfig;
 import com.android.launcher3.LauncherPrefs;
-import com.android.launcher3.R;
 import com.android.launcher3.util.ComponentKey;
 
 public class IconDatabase {
@@ -17,32 +14,15 @@ public class IconDatabase {
     public static final String VALUE_DEFAULT = "";
 
     public static String getGlobal(Context context) {
-        return LauncherPrefs.getPrefs(context).getString(KEY_ICON_PACK, VALUE_DEFAULT);
-    }
-
-    public static String getGlobalLabel(Context context) {
-        if (context == null) return "Default";
-        final String defaultLabel = context.getString(R.string.icon_pack_default_label);
-        final String pkgName = getGlobal(context);
-        if (VALUE_DEFAULT.equals(pkgName)) {
-            return defaultLabel;
-        }
-
-        final PackageManager pm = context.getPackageManager();
-        try {
-            final ApplicationInfo ai = pm.getApplicationInfo(pkgName, 0);
-            return (String) pm.getApplicationLabel(ai);
-        } catch (PackageManager.NameNotFoundException e) {
-            return defaultLabel;
-        }
+        return LauncherPrefs.get(context).get(LauncherPrefs.ICON_PACK);
     }
 
     public static void setGlobal(Context context, String value) {
-        LauncherPrefs.getPrefs(context).edit().putString(KEY_ICON_PACK, value).apply();
+        LauncherPrefs.get(context).put(LauncherPrefs.ICON_PACK, value == null ? VALUE_DEFAULT : value);
     }
 
     public static void resetGlobal(Context context) {
-        LauncherPrefs.getPrefs(context).edit().remove(KEY_ICON_PACK).apply();
+        LauncherPrefs.get(context).put(LauncherPrefs.ICON_PACK, VALUE_DEFAULT);
     }
 
     public static String getByComponent(Context context, ComponentKey key) {

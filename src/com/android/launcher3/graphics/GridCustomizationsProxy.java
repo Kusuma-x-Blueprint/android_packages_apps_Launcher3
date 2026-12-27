@@ -16,6 +16,7 @@
 package com.android.launcher3.graphics;
 
 import static com.android.launcher3.BuildConfig.IS_DEBUG_DEVICE;
+import static com.android.launcher3.LauncherPrefs.ICON_PACK;
 import static com.android.launcher3.graphics.ThemeManager.PREF_ICON_SHAPE;
 import static com.android.launcher3.graphics.theme.ThemePreference.MONO_THEME_VALUE;
 import static com.android.launcher3.preview.PreviewSurfaceRenderer.KEY_BITMAP_GENERATION_DELAY_MS;
@@ -134,6 +135,10 @@ public class GridCustomizationsProxy implements ProxyProvider {
     private static final String SET_ICON_THEMED = "/set_icon_themed";
     public static final String ICON_THEMED = "/icon_themed";
     public static final String BOOLEAN_VALUE = "boolean_value";
+
+    /** Custom icon pack */
+    public static final String ICON_PACK_PATH = "/icon_pack";
+    public static final String KEY_ICON_PACK = "icon_pack_key";
 
     private static final String KEY_SURFACE_PACKAGE = "surface_package";
     private static final String KEY_CALLBACK = "callback";
@@ -259,6 +264,12 @@ public class GridCustomizationsProxy implements ProxyProvider {
                 Log.d(TAG, "query: path=" + path + ", isMonoThemeEnabled=" + monoThemeEnabled);
                 return cursor;
             }
+            case ICON_PACK_PATH: {
+                MatrixCursor cursor = new MatrixCursor(new String[]{KEY_ICON_PACK});
+                String iconPack = mPrefs.get(ICON_PACK);
+                cursor.newRow().add(KEY_ICON_PACK, iconPack == null ? "" : iconPack);
+                return cursor;
+            }
             default: {
                 Log.d(TAG, "query: path=" + path + " not found, returning null.");
                 return null;
@@ -276,6 +287,14 @@ public class GridCustomizationsProxy implements ProxyProvider {
         int result = handleUpdate(path, values);
         if (result != 0) {
             mContext.getContentResolver().notifyChange(uri, null);
+            if (ICON_PACK_PATH.equals(path) && values != null && values.containsKey(BOOLEAN_VALUE)) {
+                mContext.getContentResolver().notifyChange(
+                        uri.buildUpon().path(ICON_THEMED).build(), null);
+            } else if ((ICON_THEMED.equals(path) || SET_ICON_THEMED.equals(path))
+                    && values != null && Boolean.TRUE.equals(values.getAsBoolean(BOOLEAN_VALUE))) {
+                mContext.getContentResolver().notifyChange(
+                        uri.buildUpon().path(ICON_PACK_PATH).build(), null);
+            }
         }
         return result;
     }
@@ -318,9 +337,26 @@ public class GridCustomizationsProxy implements ProxyProvider {
                 return UPDATE_SETTING_SUCCESS;
             case ICON_THEMED:
             case SET_ICON_THEMED: {
-                if (values.getAsBoolean(BOOLEAN_VALUE)) {
+                boolean enabled = Boolean.TRUE.equals(values.getAsBoolean(BOOLEAN_VALUE));
+                if (enabled) {
+                    mPrefs.put(ICON_PACK, "");
                     mThemePreference.setValue(MONO_THEME_VALUE);
                 } else {
+                    mThemePreference.setValue(null, MONO_THEME_VALUE::equals);
+                }
+                return UPDATE_SETTING_SUCCESS;
+            }
+            case ICON_PACK_PATH: {
+                String iconPack = requireNonNullElse(values.getAsString(KEY_ICON_PACK), "");
+                mPrefs.put(ICON_PACK, iconPack);
+                if (values.containsKey(BOOLEAN_VALUE)) {
+                    boolean themed = Boolean.TRUE.equals(values.getAsBoolean(BOOLEAN_VALUE));
+                    if (themed && iconPack.isEmpty()) {
+                        mThemePreference.setValue(MONO_THEME_VALUE);
+                    } else {
+                        mThemePreference.setValue(null, MONO_THEME_VALUE::equals);
+                    }
+                } else if (!iconPack.isEmpty()) {
                     mThemePreference.setValue(null, MONO_THEME_VALUE::equals);
                 }
                 return UPDATE_SETTING_SUCCESS;

@@ -105,10 +105,6 @@
         android:defaultValue="false"
         android:persistent="true" />
 
-    <Preference
-        android:key="pref_icon_pack"
-        android:title="@string/icon_pack_title" />
-
     <SwitchPreferenceCompat
         android:key="pref_allapps_themed_icons"
         android:title="@string/pref_themed_icons_title"

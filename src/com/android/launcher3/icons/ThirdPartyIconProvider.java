@@ -7,6 +7,7 @@ import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.UserHandle;
 
+import com.android.launcher3.customization.IconDatabase;
 import com.android.launcher3.dagger.ApplicationContext;
 import com.android.launcher3.dagger.LauncherAppSingleton;
 import com.android.launcher3.graphics.ThemeManager;
@@ -34,6 +35,12 @@ public class ThirdPartyIconProvider extends LauncherIconProvider {
 
     public ThirdPartyIconProvider(Context context) {
         this(context, ThemeManager.INSTANCE.get(context));
+    }
+
+    @Override
+    public void updateSystemState() {
+        super.updateSystemState();
+        mSystemState += "," + IconDatabase.getGlobal(mContext);
     }
 
     @SuppressLint("WrongConstant")

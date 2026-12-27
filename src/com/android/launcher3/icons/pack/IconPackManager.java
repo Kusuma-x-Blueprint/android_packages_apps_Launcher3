@@ -168,7 +168,11 @@ public class IconPackManager extends BroadcastReceiver {
      * @return Resolver that loads the icon, or null if there is no resolution strategy.
      */
     public IconResolver resolve(ComponentKey key) {
-        String packPackage = IconDatabase.getByComponent(mContext, key);
+        return resolve(mContext, key);
+    }
+
+    public IconResolver resolve(Context context, ComponentKey key) {
+        String packPackage = IconDatabase.getByComponent(context, key);
         if (mProviders.containsKey(packPackage)) {
             // The icon provider package is available.
             try {
@@ -184,13 +188,13 @@ public class IconPackManager extends BroadcastReceiver {
                     }
                 }
                 if (data.hasMasking()) {
-                    return new IconResolverMasked(mContext, data, pack.getAi(), key.hashCode());
+                    return new IconResolverMasked(context, data, pack.getAi(), key.hashCode());
                 }
             } catch (PackageManager.NameNotFoundException | XmlPullParserException | IOException ignored) {
             }
         } else if (!packPackage.isEmpty()) {
             // The provider is not available, save for next time.
-            IconDatabase.resetForComponent(mContext, key);
+            IconDatabase.resetForComponent(context, key);
         }
         return null;
     }
