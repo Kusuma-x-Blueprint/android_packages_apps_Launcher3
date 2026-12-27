@@ -19,8 +19,8 @@ package com.android.launcher3.icons.pack;
 
 import static androidx.preference.PreferenceFragmentCompat.ARG_PREFERENCE_ROOT;
 
-import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Resources;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Menu;
@@ -28,7 +28,9 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.widget.Toast;
 
+import androidx.core.view.WindowCompat;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
 import androidx.fragment.app.FragmentManager;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
@@ -38,10 +40,9 @@ import androidx.preference.PreferenceScreen;
 
 import com.android.launcher3.R;
 import com.android.launcher3.util.PackageManagerHelper;
+import com.android.settingslib.widget.SettingsThemeHelper;
 
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
-
-public final class IconPackSettingsActivity extends CollapsingToolbarBaseActivity implements
+public final class IconPackSettingsActivity extends FragmentActivity implements
         OnPreferenceStartFragmentCallback, OnPreferenceStartScreenCallback {
 
     public static final String EXTRA_FRAGMENT_ARGS = ":settings:fragment_args";
@@ -55,6 +56,12 @@ public final class IconPackSettingsActivity extends CollapsingToolbarBaseActivit
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.settings_activity);
+
+        setActionBar(findViewById(R.id.action_bar));
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(true);
+        }
 
         Intent intent = getIntent();
 
@@ -78,8 +85,7 @@ public final class IconPackSettingsActivity extends CollapsingToolbarBaseActivit
                     getString(R.string.icon_pack_settings_class));
             f.setArguments(args);
             // Display the fragment as the main content.
-            fm.beginTransaction().replace(
-                com.android.settingslib.collapsingtoolbar.R.id.content_frame, f).commit();
+            fm.beginTransaction().replace(R.id.content_frame, f).commit();
         }
     }
 
@@ -93,8 +99,7 @@ public final class IconPackSettingsActivity extends CollapsingToolbarBaseActivit
         final Fragment f = fm.getFragmentFactory().instantiate(getClassLoader(), fragment);
         f.setArguments(args);
         // Display the fragment as the main content.
-        fm.beginTransaction().replace(
-            com.android.settingslib.collapsingtoolbar.R.id.content_frame, f).commit();
+        fm.beginTransaction().replace(R.id.content_frame, f).commit();
 
         return true;
     }
@@ -109,7 +114,18 @@ public final class IconPackSettingsActivity extends CollapsingToolbarBaseActivit
     public boolean onPreferenceStartScreen(PreferenceFragmentCompat caller, PreferenceScreen pref) {
         Bundle args = new Bundle();
         args.putString(ARG_PREFERENCE_ROOT, pref.getKey());
-        return startPreference(getString(R.string.icon_pack_title), args, pref.getKey());
+        return startPreference(getString(R.string.icon_pack_settings_class), args, pref.getKey());
+    }
+
+    @Override
+    public Resources.Theme getTheme() {
+        Resources.Theme theme = super.getTheme();
+        if (SettingsThemeHelper.isExpressiveTheme(this)) {
+            theme.applyStyle(
+                    com.android.settingslib.widget.theme.R.style.Theme_SubSettingsBase_Expressive,
+                    /* force= */ true);
+        }
+        return theme;
     }
 
     @Override

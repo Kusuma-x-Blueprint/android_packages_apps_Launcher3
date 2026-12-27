@@ -550,6 +550,7 @@ android_library {
         "Launcher3ResLib",
         "lottie",
         "SystemUISharedLib",
+        "SettingsLibSelectorWithWidgetPreference",
         "SettingsLibSettingsTheme",
         "dagger2",
         "protolog-group",
