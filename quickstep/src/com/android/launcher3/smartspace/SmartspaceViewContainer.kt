@@ -16,6 +16,7 @@
 
 package com.android.launcher3.smartspace
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.app.smartspace.SmartspaceAction
 import android.app.smartspace.SmartspaceTarget
@@ -310,8 +311,14 @@ class SmartspaceViewContainer(context: Context, columns: Int) :
 
     private fun launchAction(view: View, action: SmartspaceAction) {
         val pi = action.pendingIntent
+        val fillInIntent =
+            action.extras?.getParcelable(
+                SmartspaceRepository.EXTRA_FILL_IN_INTENT,
+                Intent::class.java,
+            )
         val intent = action.intent
         when {
+            pi != null && fillInIntent != null -> launchPendingIntent(view, pi, fillInIntent)
             pi != null -> launchPendingIntent(view, pi)
             intent != null -> launchIntent(view, intent)
         }
@@ -326,6 +333,25 @@ class SmartspaceViewContainer(context: Context, columns: Int) :
     private fun launchPendingIntent(view: View, pendingIntent: PendingIntent) {
         if (!activityContext.handleIncorrectSplitTargetSelection()) {
             activityContext.sendPendingIntentWithAnimation(view, pendingIntent, null)
+        }
+    }
+
+    private fun launchPendingIntent(
+        view: View,
+        pendingIntent: PendingIntent,
+        fillInIntent: Intent,
+    ) {
+        if (activityContext.handleIncorrectSplitTargetSelection()) return
+        try {
+            val options =
+                ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+            pendingIntent.send(view.context, 0, fillInIntent, null, null, null, options)
+        } catch (e: PendingIntent.CanceledException) {
+            Log.w(TAG, "Unable to send Smartspace card PendingIntent", e)
         }
     }
 

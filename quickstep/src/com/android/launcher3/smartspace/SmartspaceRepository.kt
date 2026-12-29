@@ -33,6 +33,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
+import android.os.Bundle
 import android.os.Process
 import android.util.Log
 import android.view.View
@@ -82,6 +83,8 @@ constructor(
     private val host = HeadlessAppWidgetHost(context)
     private val pendingIntentTagId: Int =
         Resources.getSystem().getIdentifier("pending_intent_tag", "id", "android")
+    private val fillInIntentTagId: Int =
+        Resources.getSystem().getIdentifier("fillInIntent", "id", "android")
 
     private var hostView: HeadlessAppWidgetHostView? = null
     private var widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -259,6 +262,7 @@ constructor(
         var subtitleView: TextView? = null
         var subtitle2View: TextView? = null
         var cardRoot: ViewGroup = appWidgetHostView
+        var cardListView: ListView? = null
 
         if (images.isNotEmpty()) {
             weatherIconView = images.last()
@@ -284,12 +288,20 @@ constructor(
                 titleView = lvTexts.getOrNull(0)
                 subtitleView = lvTexts.getOrNull(1)
                 cardRoot = itemView
+                cardListView = listView
             }
         }
 
         widgetWeather = buildWeatherTarget(weatherIconView, temperatureText, appWidgetHostView)
         widgetCard =
-            buildCardTarget(cardIconView, titleView, subtitleView, subtitle2View, cardRoot)
+            buildCardTarget(
+                cardIconView,
+                titleView,
+                subtitleView,
+                subtitle2View,
+                cardRoot,
+                cardListView,
+            )
         dispatchState()
     }
 
@@ -329,6 +341,7 @@ constructor(
         subtitleView: TextView?,
         subtitle2View: TextView?,
         root: ViewGroup,
+        listView: ListView?,
     ): SmartspaceTarget? {
         val bitmap = extractBitmap(cardIconView) ?: return null
         if (titleView == null || subtitleView == null) return null
@@ -338,13 +351,21 @@ constructor(
                 if (subtitle2View != null) " ${subtitleView.text}" else ""
         val subtitle = (subtitle2View ?: subtitleView).text
         val pendingIntent =
-            findPendingIntent(titleView, root) ?: findPendingIntent(subtitleView, root)
+            findPendingIntent(titleView, root)
+                ?: findPendingIntent(subtitleView, root)
+                ?: (listView?.tag as? PendingIntent)
+        val fillInIntent = if (listView != null) findFillInIntent(root) else null
 
         val action =
             SmartspaceAction.Builder("googleWidgetCardAction", title)
                 .setSubtitle(subtitle)
                 .setIcon(Icon.createWithBitmap(bitmap))
                 .setPendingIntent(pendingIntent)
+                .apply {
+                    if (fillInIntent != null) {
+                        setExtras(Bundle().apply { putParcelable(EXTRA_FILL_IN_INTENT, fillInIntent) })
+                    }
+                }
                 .build()
 
         return SmartspaceTarget.Builder(
@@ -397,6 +418,25 @@ constructor(
         return null
     }
 
+    private fun findFillInIntent(root: ViewGroup): Intent? {
+        if (fillInIntentTagId == 0) return null
+        val queue = ArrayDeque<View>()
+        queue.addLast(root)
+        while (queue.isNotEmpty()) {
+            val view = queue.removeFirst()
+            val response = view.getTag(fillInIntentTagId) as? RemoteViews.RemoteResponse
+            if (response != null) {
+                return response.getLaunchOptions(view).first
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    queue.addLast(view.getChildAt(i))
+                }
+            }
+        }
+        return null
+    }
+
     private fun looksLikeTemperature(text: String): Boolean {
         val hasDigit = text.any { it.isDigit() }
         val hasUnit = text.contains("°") || text.contains("C") || text.contains("F")
@@ -422,6 +462,7 @@ constructor(
     }
 
     companion object {
+        const val EXTRA_FILL_IN_INTENT = "smartspace_fill_in_intent"
         private const val TAG = "SmartspaceRepository"
         private const val HOST_ID = 1028
         private const val PREFS_NAME = "smartspace_widget_prefs"
