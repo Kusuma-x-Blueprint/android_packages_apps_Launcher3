@@ -445,7 +445,7 @@ public class InvariantDeviceProfile {
         for (int i = 1; i < iconSize.length; i++) {
             maxIconSize = Math.max(maxIconSize, iconSize[i]);
         }
-        iconPack = IconDatabase.getGlobal(context);
+        iconPack = mPrefs.get(ICON_PACK);
 
         iconBitmapSize = ResourceUtils.pxFromDp(maxIconSize, metrics);
 
