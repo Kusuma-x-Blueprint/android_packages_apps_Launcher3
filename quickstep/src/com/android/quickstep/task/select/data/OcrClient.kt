@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class OcrClient(private val context: Context) {
 
     interface Callback {
-        fun onBoxesDetected(textBoxes: List<Rect>)
+        fun onBoxesDetected(textBoxes: List<Rect>, imageBoxes: List<Rect>)
         fun onBoxRecognized(index: Int, text: String)
         fun onError(message: String)
     }
@@ -159,6 +159,7 @@ class OcrClient(private val context: Context) {
                 return
             }
 
+            val detectedImages = detectImagesSafe(svc, memory, width, height, detected)
             synchronized(stateLock) {
                 if (!isSessionActive(session)) return
                 boxes = detected
@@ -166,7 +167,7 @@ class OcrClient(private val context: Context) {
                 recognitionQueue.clear()
                 detected.indices.forEach(recognitionQueue::addLast)
             }
-            postToMain(session) { callback.onBoxesDetected(detected) }
+            postToMain(session) { callback.onBoxesDetected(detected, detectedImages) }
 
             drainRecognitionQueue(session, svc, callback)
         } catch (e: DeadObjectException) {
@@ -177,6 +178,21 @@ class OcrClient(private val context: Context) {
             Log.w(TAG, "OCR session failed", e)
             postToMain(session) { callback.onError(e.message ?: "OCR error") }
         }
+    }
+
+    private fun detectImagesSafe(
+        svc: IOcrService,
+        memory: SharedMemory,
+        width: Int,
+        height: Int,
+        textBoxes: List<Rect>,
+    ): List<Rect> = try {
+        svc.detectImages(memory, width, height, textBoxes) ?: emptyList()
+    } catch (e: DeadObjectException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Image detection failed", e)
+        emptyList()
     }
 
     private fun drainRecognitionQueue(session: Int, svc: IOcrService, callback: Callback) {

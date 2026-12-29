@@ -314,7 +314,7 @@ public class TaskOverlayFactory {
             }
 
             TaskView taskView = mTaskContainer.getTaskView();
-            SelectOverlayView overlayView = createSelectOverlay(taskView.getContext());
+            SelectOverlayView overlayView = createSelectOverlay(taskView.getContext(), task);
             overlayView.setProcessing(true);
 
             taskView.addView(
@@ -327,16 +327,17 @@ public class TaskOverlayFactory {
 
             mOcrClient.startSession(thumbnail, new OcrClient.Callback() {
                 @Override
-                public void onBoxesDetected(@NonNull List<Rect> textBoxes) {
+                public void onBoxesDetected(
+                        @NonNull List<Rect> textBoxes, @NonNull List<Rect> imageBoxes) {
                     if (!mIsSelectModeActive || mSelectOverlayView == null) {
                         return;
                     }
-                    if (textBoxes.isEmpty()) {
+                    if (textBoxes.isEmpty() && imageBoxes.isEmpty()) {
                         mSelectOverlayView.setProcessing(false);
-                        showOverlaySnackbar(R.string.overview_select_no_text);
+                        showOverlaySnackbar(R.string.overview_select_no_content);
                     } else {
                         mSelectOverlayView.setDetectedBoxes(
-                                textBoxes, getCurrentThumbnailMatrix());
+                                textBoxes, imageBoxes, getCurrentThumbnailMatrix());
                     }
                 }
 
@@ -356,7 +357,7 @@ public class TaskOverlayFactory {
             });
         }
 
-        private SelectOverlayView createSelectOverlay(Context context) {
+        private SelectOverlayView createSelectOverlay(Context context, Task task) {
             return new SelectOverlayView(context, new SelectOverlayView.Callbacks() {
                 @Override
                 public void onBoxPrioritized(int boxIndex) {
@@ -369,6 +370,32 @@ public class TaskOverlayFactory {
                 @Override
                 public String getText(int boxIndex) {
                     return mOcrClient != null ? mOcrClient.getRecognizedText(boxIndex) : null;
+                }
+
+                @Override
+                public boolean isLensAvailable() {
+                    return mImageApi.isLensAvailable();
+                }
+
+                @Override
+                public void onLensImage(@NonNull Rect cropRect) {
+                    mImageApi.startLensActivity(cropRect);
+                }
+
+                @Override
+                public void onSaveImage(@NonNull Rect cropRect) {
+                    mImageApi.saveCroppedImage(
+                            cropRect, getCropScreenBounds(cropRect), task.key);
+                }
+
+                @Override
+                public void onCopyImage(@NonNull Rect cropRect) {
+                    mImageApi.copyImage(cropRect);
+                }
+
+                @Override
+                public void onShareImage(@NonNull Rect cropRect) {
+                    mImageApi.startShareActivity(cropRect);
                 }
             });
         }
@@ -435,6 +462,17 @@ public class TaskOverlayFactory {
                 return Matrix.IDENTITY_MATRIX;
             }
             return mTaskContainer.getThumbnailViewDeprecated().getThumbnailMatrix();
+        }
+
+        private Rect getCropScreenBounds(Rect bitmapCrop) {
+            RectF mapped = new RectF(bitmapCrop);
+            getCurrentThumbnailMatrix().mapRect(mapped);
+            int[] loc = new int[2];
+            mTaskContainer.getSnapshotView().getLocationOnScreen(loc);
+            mapped.offset(loc[0], loc[1]);
+            Rect screenBounds = new Rect();
+            mapped.round(screenBounds);
+            return screenBounds;
         }
 
         private void showOverlaySnackbar(int stringResId) {

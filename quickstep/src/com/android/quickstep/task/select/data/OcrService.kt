@@ -30,6 +30,7 @@ import java.nio.ByteBuffer
 class OcrService : Service() {
 
     private val lock = Any()
+    private val imageDetector = ImageRegionDetector()
     private var destroyed = false
     private var detector: TfliteTextDetector? = null
     private var recognizer: TfliteTextRecognizer? = null
@@ -38,6 +39,16 @@ class OcrService : Service() {
         override fun detectText(imageMemory: SharedMemory?, width: Int, height: Int): List<Rect>? =
             withMappedBitmap(imageMemory, width, height, fallback = null) { bitmap ->
                 withDetector { it.detect(bitmap) }
+            }
+
+        override fun detectImages(
+            imageMemory: SharedMemory?,
+            width: Int,
+            height: Int,
+            textBoxes: List<Rect>?,
+        ): List<Rect> =
+            withMappedBitmap(imageMemory, width, height, fallback = emptyList()) { bitmap ->
+                imageDetector.detect(bitmap, textBoxes.orEmpty())
             }
 
         override fun recognizeRegion(
