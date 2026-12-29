@@ -55,10 +55,7 @@ internal open class TfliteModel(
 
     protected val interpreter: Interpreter = Interpreter(
         loadMappedModel(assets, assetPath),
-        Interpreter.Options()
-            .setNumThreads(recommendedThreads())
-            .setUseXNNPACK(true)
-            .setUseNNAPI(false),
+        Interpreter.Options().setNumThreads(recommendedThreads()),
     )
 
     override fun close() {

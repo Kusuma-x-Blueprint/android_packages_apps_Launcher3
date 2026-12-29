@@ -54,19 +54,15 @@ internal class TfliteTextDetector(
     }
 
     private fun writeNormalizedInput(scaled: Bitmap) {
-        // PP-OCR det expects NCHW planar RGB with ImageNet normalization.
+        // PP-OCRv6 det expects NHWC BGR with ImageNet normalization applied in channel order.
         scaled.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
-        writeChannel(offset = 0, shift = 16, mean = MEAN_R, invStd = INV_STD_R)
-        writeChannel(offset = PLANE_SIZE, shift = 8, mean = MEAN_G, invStd = INV_STD_G)
-        writeChannel(offset = PLANE_SIZE * 2, shift = 0, mean = MEAN_B, invStd = INV_STD_B)
-        inputBuf.writeAll(inputArray)
-    }
-
-    private fun writeChannel(offset: Int, shift: Int, mean: Float, invStd: Float) {
-        for (i in pixels.indices) {
-            val value = ((pixels[i] shr shift) and 0xFF) * INV_255
-            inputArray[offset + i] = (value - mean) * invStd
+        var outIdx = 0
+        for (pixel in pixels) {
+            inputArray[outIdx++] = ((pixel and 0xFF) * INV_255 - MEAN_0) * INV_STD_0
+            inputArray[outIdx++] = (((pixel shr 8) and 0xFF) * INV_255 - MEAN_1) * INV_STD_1
+            inputArray[outIdx++] = (((pixel shr 16) and 0xFF) * INV_255 - MEAN_2) * INV_STD_2
         }
+        inputBuf.writeAll(inputArray)
     }
 
     private fun extractBoxes(srcWidth: Int, srcHeight: Int): List<Rect> {
@@ -164,12 +160,12 @@ internal class TfliteTextDetector(
     }
 
     companion object {
-        private const val MODEL_ASSET = "models/ppocr_det_fp16.tflite"
+        private const val MODEL_ASSET = "models/ppocr_det.tflite"
 
         private const val INPUT_SIZE = 640
         private const val PLANE_SIZE = INPUT_SIZE * INPUT_SIZE
-        private const val PIXEL_THRESHOLD = 0.30f
-        private const val BOX_THRESHOLD = 0.50f
+        private const val PIXEL_THRESHOLD = 0.20f
+        private const val BOX_THRESHOLD = 0.45f
         private const val MIN_COMPONENT_AREA = 6
         private const val MIN_BOX_SIDE = 3
         private const val MIN_SRC_BOX_PX = 8
@@ -178,11 +174,11 @@ internal class TfliteTextDetector(
         private const val MAX_UNCLIP_PX = 24f
 
         private const val INV_255 = 1f / 255f
-        private const val MEAN_R = 0.485f
-        private const val MEAN_G = 0.456f
-        private const val MEAN_B = 0.406f
-        private const val INV_STD_R = 1f / 0.229f
-        private const val INV_STD_G = 1f / 0.224f
-        private const val INV_STD_B = 1f / 0.225f
+        private const val MEAN_0 = 0.485f
+        private const val MEAN_1 = 0.456f
+        private const val MEAN_2 = 0.406f
+        private const val INV_STD_0 = 1f / 0.229f
+        private const val INV_STD_1 = 1f / 0.224f
+        private const val INV_STD_2 = 1f / 0.225f
     }
 }

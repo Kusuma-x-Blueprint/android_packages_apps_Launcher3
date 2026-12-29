@@ -60,18 +60,21 @@ internal class TfliteTextRecognizer(
     }
 
     private fun writeNormalizedInput(scaled: Bitmap, drawWidth: Int) {
-        // PP-OCR rec expects NCHW planar RGB in [-1, 1], right-padded with -1.
+        // PP-OCRv6 rec expects NHWC BGR in [-1, 1], right-padded with -1.
         scaled.getPixels(pixels, 0, drawWidth, 0, 0, drawWidth, INPUT_HEIGHT)
         var outIdx = 0
-        for (shift in CHANNEL_SHIFTS) {
-            for (y in 0 until INPUT_HEIGHT) {
-                val rowStart = y * drawWidth
-                for (x in 0 until INPUT_WIDTH) {
-                    inputArray[outIdx++] = if (x < drawWidth) {
-                        ((pixels[rowStart + x] shr shift) and 0xFF) * INV_127_5 - 1f
-                    } else {
-                        -1f
-                    }
+        for (y in 0 until INPUT_HEIGHT) {
+            val rowStart = y * drawWidth
+            for (x in 0 until INPUT_WIDTH) {
+                if (x < drawWidth) {
+                    val pixel = pixels[rowStart + x]
+                    inputArray[outIdx++] = (pixel and 0xFF) * INV_127_5 - 1f
+                    inputArray[outIdx++] = ((pixel shr 8) and 0xFF) * INV_127_5 - 1f
+                    inputArray[outIdx++] = ((pixel shr 16) and 0xFF) * INV_127_5 - 1f
+                } else {
+                    inputArray[outIdx++] = -1f
+                    inputArray[outIdx++] = -1f
+                    inputArray[outIdx++] = -1f
                 }
             }
         }
@@ -85,7 +88,7 @@ internal class TfliteTextRecognizer(
         for (t in 0 until timeSteps) {
             val bestIndex = argMax(offset = t * numClasses)
             if (bestIndex != BLANK_TOKEN && bestIndex != prevIndex) {
-                // PP-OCRv5 classes: 0 = CTC blank, 1..dict.size = dictionary, dict.size + 1 = space.
+                // PP-OCRv6 classes: 0 = CTC blank, 1..dict.size = dictionary, dict.size + 1 = space.
                 val dictIndex = bestIndex - 1
                 when {
                     dictIndex in dictionary.indices -> result.append(dictionary[dictIndex])
@@ -119,14 +122,13 @@ internal class TfliteTextRecognizer(
         }
 
     companion object {
-        private const val MODEL_ASSET = "models/ppocr_rec_fp16.tflite"
+        private const val MODEL_ASSET = "models/ppocr_rec.tflite"
 
         private const val TAG = "TfliteTextRecognizer"
-        private const val DICT_ASSET = "models/ppocrv5_dict.txt"
+        private const val DICT_ASSET = "models/ppocrv6_dict.txt"
         private const val BLANK_TOKEN = 0
         private const val INPUT_HEIGHT = 48
         private const val INPUT_WIDTH = 320
         private const val INV_127_5 = 1f / 127.5f
-        private val CHANNEL_SHIFTS = intArrayOf(16, 8, 0)
     }
 }
