@@ -140,8 +140,10 @@ constructor(
         return SafeCloseable { listeners.remove(listener) }
     }
 
-    private fun currentState(): SmartspaceState =
-        SmartspaceState(weather = widgetWeather, card = widgetCard)
+    private fun currentState(): SmartspaceState {
+        if (context is SandboxContext) return lastState
+        return SmartspaceState(weather = widgetWeather, card = widgetCard).also { lastState = it }
+    }
 
     private fun dispatchState() {
         val state = currentState()
@@ -428,6 +430,8 @@ constructor(
         private const val WIDGET_CLASS_NAME =
             "com.google.android.apps.gsa.staticplugins.smartspace.widget.SmartspaceWidgetProvider"
         private val WIDGET_COMPONENT = ComponentName(GSA_PACKAGE, WIDGET_CLASS_NAME)
+
+        @Volatile private var lastState = SmartspaceState()
 
         @JvmField
         val INSTANCE = DaggerSingletonObject(LauncherAppComponent::getSmartspaceRepository)
