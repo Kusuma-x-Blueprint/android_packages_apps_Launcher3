@@ -38,7 +38,6 @@ import com.android.launcher3.R
 import com.android.launcher3.dagger.ApplicationContext
 import com.android.launcher3.dagger.LauncherAppSingleton
 import com.android.launcher3.qsb.OSEManager.Companion.OSE_LOOPER
-import com.android.launcher3.qsb.OSEManager.OSEInfo
 import com.android.launcher3.qsb.QsbAppWidgetHost.Callbacks
 import com.android.launcher3.util.DaggerSingletonTracker
 import com.android.launcher3.util.LockedUserState
@@ -73,8 +72,8 @@ constructor(
 
     private val executor = OSE_LOOPER
 
-    private var lastOseInfo: OSEInfo? = null
-    private var isListening = false
+    private var isInitialized = false
+    @Volatile private var isListening = false
 
     init {
         widgetHost.setCallbacks(
@@ -100,11 +99,10 @@ constructor(
     }
 
     private fun startWidgetHost(oseManager: OSEManager, tracker: DaggerSingletonTracker) {
-        if (isListening) return
-        widgetHost.startListening()
-        isListening = true
+        if (isInitialized) return
+        isInitialized = true
 
-        tracker.addCloseable(oseManager.oseInfo.forEach(executor, this::handleOseInfoUpdate))
+        tracker.addCloseable(oseManager.oseInfo.forEach(executor) { updateSearchWidget() })
 
         val idpListener = OnIDPChangeListener { updateWidgetSizeAsync() }
         idp.addOnChangeListener(idpListener)
@@ -114,7 +112,7 @@ constructor(
             val prefs = LauncherPrefs.get(context)
             val listener = LauncherPrefChangeListener { key ->
                 if (key == LauncherPrefs.SHOW_HOTSEAT_QSB.sharedPrefKey) {
-                    executor.execute { handleQsbPreferenceChange() }
+                    executor.execute { updateSearchWidget() }
                 }
             }
             prefs.addListener(listener, LauncherPrefs.SHOW_HOTSEAT_QSB)
@@ -124,12 +122,18 @@ constructor(
         }
     }
 
-    private fun handleOseInfoUpdate(info: OSEInfo) {
-        lastOseInfo = info
-
+    private fun updateSearchWidget() {
         if (!LauncherPrefs.isHotseatQsbEnabled(context)) {
-            releaseActiveWidget()
+            if (isListening) {
+                isListening = false
+                widgetHost.stopListening()
+            }
             return
+        }
+
+        if (!isListening) {
+            widgetHost.startListening()
+            isListening = true
         }
 
         val searchPackages =
@@ -168,14 +172,6 @@ constructor(
 
         // No search widget could be found or bound
         releaseActiveWidget()
-    }
-
-    private fun handleQsbPreferenceChange() {
-        if (LauncherPrefs.isHotseatQsbEnabled(context)) {
-            lastOseInfo?.let { handleOseInfoUpdate(it) }
-        } else {
-            releaseActiveWidget()
-        }
     }
 
     private fun releaseActiveWidget() {
