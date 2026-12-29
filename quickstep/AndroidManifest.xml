@@ -80,6 +80,10 @@
             </intent-filter>
         </service>
 
+        <service android:name="com.android.quickstep.task.select.data.OcrService"
+             android:process=":ocr"
+             android:exported="false" />
+
         <activity android:name="com.android.quickstep.RecentsActivity"
              android:excludeFromRecents="true"
              android:launchMode="singleTask"

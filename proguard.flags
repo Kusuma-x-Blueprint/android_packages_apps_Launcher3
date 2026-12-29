@@ -60,3 +60,7 @@
 -keep class com.android.launcher3.icons.** {
   *;
 }
+
+# TensorFlow Lite runtime (JNI bindings)
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**

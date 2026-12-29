@@ -91,6 +91,7 @@ filegroup {
     srcs: [
         "quickstep/src/**/*.kt",
         "quickstep/src/**/*.java",
+        "quickstep/src/**/*.aidl",
     ],
     device_common_srcs: [
         ":launcher-quickstep-processed-protolog-src",
@@ -590,7 +591,11 @@ android_library {
     static_libs: [
         "QuickstepResLib",
         "androidx.room_room-runtime",
+        "tensorflowlite_java",
     ],
+    aidl: {
+        local_include_dirs: ["quickstep/src"],
+    },
     plugins: [
         "androidx.room_room-compiler-plugin",
         "dagger2-compiler",
@@ -632,7 +637,11 @@ android_library {
     static_libs: [
         "SystemUI-statsd",
         "QuickstepResLib",
+        "tensorflowlite_java",
     ],
+    aidl: {
+        local_include_dirs: ["quickstep/src"],
+    },
     manifest: "quickstep/AndroidManifest.xml",
     platform_apis: true,
     plugins: ["dagger2-compiler"],
@@ -648,6 +657,9 @@ android_library {
 android_app {
     name: "Launcher3QuickStep",
     static_libs: ["Launcher3QuickStepLib"],
+    jni_libs: ["libtensorflowlite_jni"],
+    asset_dirs: ["quickstep/assets"],
+    aaptflags: ["-0", ".tflite"],
     optimize: {
         proguard_flags_files: [":launcher-proguard-rules"],
         enabled: true,
@@ -692,6 +704,9 @@ android_app {
 android_app {
     name: "Launcher3Go",
     static_libs: ["Launcher3GoLib"],
+    jni_libs: ["libtensorflowlite_jni"],
+    asset_dirs: ["quickstep/assets"],
+    aaptflags: ["-0", ".tflite"],
     resource_dirs: [],
 
     platform_apis: true,
@@ -733,6 +748,9 @@ android_app {
 android_app {
     name: "Launcher3QuickStepGo",
     static_libs: ["Launcher3GoLib"],
+    jni_libs: ["libtensorflowlite_jni"],
+    asset_dirs: ["quickstep/assets"],
+    aaptflags: ["-0", ".tflite"],
     resource_dirs: [],
 
     platform_apis: true,

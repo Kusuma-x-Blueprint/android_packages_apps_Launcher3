@@ -138,14 +138,19 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
     private final AnimatedFloat[] mAlphaProperties = new AnimatedFloat[NUM_ALPHAS];
 
     /** Holds MultiValueAlpha values for all actions bars */
-    private final MultiValueAlpha[] mMultiValueAlphas = new MultiValueAlpha[2];
+    private final MultiValueAlpha[] mMultiValueAlphas = new MultiValueAlpha[3];
     /** Index used for single-task actions in the mMultiValueAlphas array */
     private static final int ACTIONS_ALPHAS = 0;
     /** Index used for grouped-task actions in the mMultiValueAlphas array */
     private static final int GROUP_ACTIONS_ALPHAS = 1;
+    private static final int SELECT_ACTIONS_ALPHAS = 2;
 
     /** Container for the action buttons below a focused, non-split Overview tile. */
     protected LinearLayout mActionButtons;
+    @Nullable
+    private View mSelectButton;
+    @Nullable
+    private LinearLayout mSelectModeButtons;
     private Button mSplitButton;
     /**
      * The "save app pair" button. Currently this is the only button that is not contained in
@@ -170,6 +175,7 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
     private final Rect mTaskSize = new Rect();
     private boolean mIsGroupedTask = false;
     private boolean mCanSaveAppPair = false;
+    private boolean mIsSelectMode = false;
 
     public OverviewActionsView(Context context) {
         this(context, null);
@@ -190,22 +196,36 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
         // These will take up the same space on the screen and alternate visibility as needed.
         // Currently, the only grouped task action is "save app pairs".
         mActionButtons = findViewById(R.id.action_buttons);
+        mSelectModeButtons = findViewById(R.id.select_mode_buttons);
         mSaveAppPairButton = findViewById(R.id.action_save_app_pair);
         TypefaceUtils.setTypeface(mSaveAppPairButton, FontFamily.GSF_LABEL_LARGE);
-        // Initialize a list to hold alphas for mActionButtons and any group action buttons.
+        // Initialize a list to hold alphas for mActionButtons, group actions, and select actions.
         mMultiValueAlphas[ACTIONS_ALPHAS] = new MultiValueAlpha(mActionButtons, NUM_ALPHAS);
         mMultiValueAlphas[GROUP_ACTIONS_ALPHAS] =
                 new MultiValueAlpha(mSaveAppPairButton, NUM_ALPHAS);
-        Arrays.stream(mMultiValueAlphas).forEach(a -> a.setUpdateVisibility(true));
+        if (mSelectModeButtons != null) {
+            mMultiValueAlphas[SELECT_ACTIONS_ALPHAS] =
+                    new MultiValueAlpha(mSelectModeButtons, NUM_ALPHAS);
+        }
+        Arrays.stream(mMultiValueAlphas).forEach(a -> {
+            if (a != null) {
+                a.setUpdateVisibility(true);
+            }
+        });
         // To control alpha simultaneously on mActionButtons and any group action buttons, we set up
         // an AnimatedFloat for each alpha property.
         for (int i = 0; i < NUM_ALPHAS; i++) {
             final int index = i;
             mAlphaProperties[index] = new AnimatedFloat(() -> {
                 for (MultiValueAlpha multiValueAlpha : mMultiValueAlphas) {
-                    multiValueAlpha.get(index).setValue(mAlphaProperties[index].value);
+                    if (multiValueAlpha != null) {
+                        multiValueAlpha.get(index).setValue(mAlphaProperties[index].value);
+                    }
                 }
             }, 1f /* initialValue */);
+        }
+        if (mMultiValueAlphas[SELECT_ACTIONS_ALPHAS] != null) {
+            mMultiValueAlphas[SELECT_ACTIONS_ALPHAS].get(INDEX_GROUPED_ALPHA).setValue(0);
         }
 
         // The screenshot button is implemented as a Button in launcher3 and NexusLauncher, but is
@@ -213,6 +233,10 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
         // casting this.
         View screenshotButton = findViewById(R.id.action_screenshot);
         screenshotButton.setOnClickListener(this);
+        mSelectButton = findViewById(R.id.action_select);
+        setClickListener(mSelectButton);
+        setClickListener(findViewById(R.id.action_select_all));
+        setClickListener(findViewById(R.id.action_close_select));
         mSplitButton = findViewById(R.id.action_split);
         mSplitButton.setOnClickListener(this);
         mSaveAppPairButton.setOnClickListener(this);
@@ -235,6 +259,12 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
         int id = view.getId();
         if (id == R.id.action_screenshot) {
             mCallbacks.onScreenshot();
+        } else if (id == R.id.action_select) {
+            mCallbacks.onSelect();
+        } else if (id == R.id.action_select_all) {
+            mCallbacks.onSelectAll();
+        } else if (id == R.id.action_close_select) {
+            mCallbacks.onCloseSelect();
         } else if (id == R.id.action_split) {
             mCallbacks.onSplit();
         } else if (id == R.id.action_save_app_pair) {
@@ -281,6 +311,10 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
         }
         boolean isEnabled = (mDisabledFlags & ~DISABLED_ROTATED) == 0;
         LayoutUtils.setViewEnabled(this, isEnabled);
+        if (mSelectButton != null) {
+            boolean selectEnabled = isEnabled && (mDisabledFlags & DISABLED_ROTATED) == 0;
+            LayoutUtils.setViewEnabled(mSelectButton, selectEnabled);
+        }
     }
 
     /**
@@ -310,18 +344,39 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
         updateActionButtonsVisibility();
     }
 
+    private void setClickListener(@Nullable View view) {
+        if (view != null) {
+            view.setOnClickListener(this);
+        }
+    }
+
+    public void setSelectMode(boolean active) {
+        if (mIsSelectMode == active) {
+            return;
+        }
+        mIsSelectMode = active;
+        updateActionButtonsVisibility();
+    }
+
     private void updateActionButtonsVisibility() {
         if (mDp == null) {
             return;
         }
-        boolean showSingleTaskActions = !mIsGroupedTask;
-        boolean showGroupActions = mIsGroupedTask && mDp.getDeviceProperties().isTablet() &&
-                mCanSaveAppPair &&
-                !getContext().getSystemService(ActivityManager.class).isLowRamDevice();
+        boolean showSingleTaskActions = !mIsGroupedTask && !mIsSelectMode;
+        boolean showGroupActions = !mIsSelectMode && mIsGroupedTask
+                && mDp.getDeviceProperties().isTablet()
+                && mCanSaveAppPair
+                && !getContext().getSystemService(ActivityManager.class).isLowRamDevice();
+        boolean showSelectActions = mIsSelectMode && mSelectModeButtons != null;
         Log.d(TAG, "updateActionButtonsVisibility() called: showSingleTaskActions = ["
-                + showSingleTaskActions + "], showGroupActions = [" + showGroupActions + "]");
+                + showSingleTaskActions + "], showGroupActions = [" + showGroupActions
+                + "], showSelectActions = [" + showSelectActions + "]");
         getActionsAlphas().get(INDEX_GROUPED_ALPHA).setValue(showSingleTaskActions ? 1 : 0);
         getGroupActionsAlphas().get(INDEX_GROUPED_ALPHA).setValue(showGroupActions ? 1 : 0);
+        if (mMultiValueAlphas[SELECT_ACTIONS_ALPHAS] != null) {
+            mMultiValueAlphas[SELECT_ACTIONS_ALPHAS].get(INDEX_GROUPED_ALPHA)
+                    .setValue(showSelectActions ? 1 : 0);
+        }
     }
 
     /**
@@ -385,7 +440,9 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
      */
     public boolean areActionsButtonsVisible() {
         return mActionButtons.getVisibility() == View.VISIBLE
-                || mSaveAppPairButton.getVisibility() == View.VISIBLE;
+                || mSaveAppPairButton.getVisibility() == View.VISIBLE
+                || (mSelectModeButtons != null
+                        && mSelectModeButtons.getVisibility() == View.VISIBLE);
     }
 
     /**
@@ -400,6 +457,9 @@ public class OverviewActionsView<T extends OverlayUICallbacks> extends FrameLayo
     public void updateVerticalMargin(NavigationMode mode) {
         updateActionBarPosition(mActionButtons);
         updateActionBarPosition(mSaveAppPairButton);
+        if (mSelectModeButtons != null) {
+            updateActionBarPosition(mSelectModeButtons);
+        }
     }
 
     /** Positions actions buttons according to device settings and insets. */

@@ -22,6 +22,7 @@ import static com.android.quickstep.views.OverviewActionsView.DISABLED_ROTATED;
 import static com.android.quickstep.views.RecentsViewContainer.containerFromContext;
 
 import android.annotation.SuppressLint;
+import android.app.ActivityTaskManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
@@ -29,7 +30,10 @@ import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Build;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -42,6 +46,8 @@ import com.android.launcher3.popup.SystemShortcut;
 import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.views.Snackbar;
 import com.android.quickstep.recents.domain.usecase.ThumbnailPosition;
+import com.android.quickstep.task.select.data.OcrClient;
+import com.android.quickstep.task.select.ui.SelectOverlayView;
 import com.android.quickstep.util.RecentsOrientedState;
 import com.android.quickstep.views.DesktopTaskView;
 import com.android.quickstep.views.GroupedTaskView;
@@ -148,6 +154,11 @@ public class TaskOverlayFactory {
         private T mActionsView;
         protected ImageActionsApi mImageApi;
         private ThumbnailData mThumbnailData = null;
+        @Nullable
+        private OcrClient mOcrClient;
+        @Nullable
+        private SelectOverlayView mSelectOverlayView;
+        private boolean mIsSelectModeActive = false;
 
         protected TaskOverlay(TaskContainer taskContainer) {
             mApplicationContext = taskContainer.getTaskView().getContext().getApplicationContext();
@@ -227,6 +238,19 @@ public class TaskOverlayFactory {
                     getActionsView().updateDisabledFlags(DISABLED_ROTATED, rotated);
                 }
                 getActionsView().setCallbacks(new OverlayUICallbacksImpl(isRealSnapshot(), task));
+                mTaskContainer.getSnapshotView().setOnLongClickListener(v -> {
+                    if (mIsSelectModeActive
+                            || mTaskContainer.getTaskView() instanceof GroupedTaskView
+                            || mTaskContainer.getTaskView() instanceof DesktopTaskView
+                            || isThumbnailRotationDifferentFromTask()) {
+                        return false;
+                    }
+                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    endLiveTileMode(() -> enterSelectMode(task));
+                    return true;
+                });
+            } else {
+                mTaskContainer.getSnapshotView().setOnLongClickListener(null);
             }
         }
 
@@ -271,10 +295,159 @@ public class TaskOverlayFactory {
                     .saveAppPair(taskView);
         }
 
+        protected void enterSelectMode(Task task) {
+            if (!isRealSnapshot()) {
+                showBlockedByPolicyMessage();
+                return;
+            }
+            Bitmap thumbnail = getThumbnail();
+            RecentsView recentsView = mTaskContainer.getTaskView().getRecentsView();
+            if (thumbnail == null || recentsView == null) {
+                return;
+            }
+
+            cleanupSelectMode();
+            mIsSelectModeActive = true;
+
+            if (mOcrClient == null) {
+                mOcrClient = new OcrClient(mApplicationContext);
+            }
+
+            TaskView taskView = mTaskContainer.getTaskView();
+            SelectOverlayView overlayView = createSelectOverlay(taskView.getContext());
+            overlayView.setProcessing(true);
+
+            taskView.addView(
+                    overlayView,
+                    createSnapshotLayoutParams(mTaskContainer.getSnapshotView(), taskView));
+            mSelectOverlayView = overlayView;
+
+            recentsView.setModalStateEnabled(task.key.id, true);
+            getActionsView().setSelectMode(true);
+
+            mOcrClient.startSession(thumbnail, new OcrClient.Callback() {
+                @Override
+                public void onBoxesDetected(@NonNull List<Rect> textBoxes) {
+                    if (!mIsSelectModeActive || mSelectOverlayView == null) {
+                        return;
+                    }
+                    if (textBoxes.isEmpty()) {
+                        mSelectOverlayView.setProcessing(false);
+                        showOverlaySnackbar(R.string.overview_select_no_text);
+                    } else {
+                        mSelectOverlayView.setDetectedBoxes(
+                                textBoxes, getCurrentThumbnailMatrix());
+                    }
+                }
+
+                @Override
+                public void onBoxRecognized(int index, @NonNull String text) {
+                    if (mIsSelectModeActive && mSelectOverlayView != null) {
+                        mSelectOverlayView.onBoxTextReady(index);
+                    }
+                }
+
+                @Override
+                public void onError(@NonNull String message) {
+                    if (mIsSelectModeActive) {
+                        exitSelectMode();
+                    }
+                }
+            });
+        }
+
+        private SelectOverlayView createSelectOverlay(Context context) {
+            return new SelectOverlayView(context, new SelectOverlayView.Callbacks() {
+                @Override
+                public void onBoxPrioritized(int boxIndex) {
+                    if (mOcrClient != null) {
+                        mOcrClient.prioritizeBox(boxIndex);
+                    }
+                }
+
+                @Nullable
+                @Override
+                public String getText(int boxIndex) {
+                    return mOcrClient != null ? mOcrClient.getRecognizedText(boxIndex) : null;
+                }
+            });
+        }
+
+        private FrameLayout.LayoutParams createSnapshotLayoutParams(
+                View snapshotView, View taskView) {
+            int offsetX = 0;
+            int offsetY = 0;
+            View current = snapshotView;
+            while (current != null && current != taskView) {
+                offsetX += current.getLeft();
+                offsetY += current.getTop();
+                current = current.getParent() instanceof View ? (View) current.getParent() : null;
+            }
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    snapshotView.getWidth(),
+                    snapshotView.getHeight());
+            lp.leftMargin = offsetX;
+            lp.topMargin = offsetY;
+            return lp;
+        }
+
+        protected void selectAllText() {
+            if (!mIsSelectModeActive || mSelectOverlayView == null) {
+                return;
+            }
+            if (!mSelectOverlayView.hasDetectedTextBoxes()) {
+                showOverlaySnackbar(R.string.overview_select_no_text);
+                return;
+            }
+            mSelectOverlayView.selectAll();
+        }
+
+        protected void exitSelectMode() {
+            cleanupSelectMode();
+            RecentsView recentsView = mTaskContainer.getTaskView().getRecentsView();
+            if (recentsView != null) {
+                recentsView.setModalStateEnabled(
+                        ActivityTaskManager.INVALID_TASK_ID, /* animate= */ true);
+            }
+        }
+
+        private void cleanupSelectMode() {
+            mIsSelectModeActive = false;
+            if (mOcrClient != null) {
+                mOcrClient.closeSession();
+            }
+            if (mSelectOverlayView != null) {
+                if (mSelectOverlayView.getParent() instanceof ViewGroup parent) {
+                    parent.removeView(mSelectOverlayView);
+                }
+                mSelectOverlayView = null;
+            }
+            if (mActionsView != null) {
+                mActionsView.setSelectMode(false);
+            }
+        }
+
+        private Matrix getCurrentThumbnailMatrix() {
+            if (enableRefactorTaskThumbnail()) {
+                if (mTaskContainer.getThumbnailPosition() != null) {
+                    return mTaskContainer.getThumbnailPosition().getMatrix();
+                }
+                return Matrix.IDENTITY_MATRIX;
+            }
+            return mTaskContainer.getThumbnailViewDeprecated().getThumbnailMatrix();
+        }
+
+        private void showOverlaySnackbar(int stringResId) {
+            Context context = mTaskContainer.getTaskView().getContext();
+            Snackbar.show(containerFromContext(context), context.getString(stringResId), null);
+        }
+
         /**
          * Called when the overlay is no longer used.
          */
         public void reset() {
+            cleanupSelectMode();
+            mTaskContainer.getSnapshotView().setOnLongClickListener(null);
             setThumbnailState(null);
         }
 
@@ -282,6 +455,7 @@ public class TaskOverlayFactory {
          * Called when the system wants to reset the modal visuals.
          */
         public void resetModalVisuals() {
+            cleanupSelectMode();
         }
 
         /**
@@ -429,6 +603,18 @@ public class TaskOverlayFactory {
                 endLiveTileMode(() -> saveScreenshot(mTask));
             }
 
+            public void onSelect() {
+                endLiveTileMode(() -> enterSelectMode(mTask));
+            }
+
+            public void onSelectAll() {
+                selectAllText();
+            }
+
+            public void onCloseSelect() {
+                exitSelectMode();
+            }
+
             public void onSplit() {
                 endLiveTileMode(TaskOverlay.this::enterSplitSelect);
             }
@@ -446,6 +632,12 @@ public class TaskOverlayFactory {
     public interface OverlayUICallbacks {
         /** User has indicated they want to screenshot the current task. */
         void onScreenshot();
+
+        default void onSelect() {}
+
+        default void onSelectAll() {}
+
+        default void onCloseSelect() {}
 
         /** User wants to start split screen with current app. */
         void onSplit();

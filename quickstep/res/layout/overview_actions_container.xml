@@ -38,12 +38,45 @@
             android:text="@string/action_screenshot" />
 
         <Button
+            android:id="@+id/action_select"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/overview_actions_button_spacing"
+            android:drawableStart="@drawable/ic_select"
+            android:text="@string/action_select" />
+
+        <Button
             android:id="@+id/action_split"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/overview_actions_button_spacing"
             android:text="@string/action_split"
             android:visibility="gone" />
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/select_mode_buttons"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/overview_actions_height"
+        android:layout_gravity="bottom|center_horizontal"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/action_select_all"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:drawableStart="@drawable/ic_select_all"
+            android:text="@string/action_select_all" />
+
+        <Button
+            android:id="@+id/action_close_select"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/overview_actions_button_spacing"
+            android:drawableStart="@drawable/ic_close_select"
+            android:text="@string/action_close_select" />
 
     </LinearLayout>
 
