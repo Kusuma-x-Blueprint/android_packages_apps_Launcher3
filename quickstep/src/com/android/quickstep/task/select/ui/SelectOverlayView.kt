@@ -34,6 +34,7 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.util.Log
 import android.util.TypedValue
 import android.view.ActionMode
@@ -65,6 +66,9 @@ class SelectOverlayView(
     interface Callbacks {
         fun onBoxPrioritized(boxIndex: Int)
         fun getText(boxIndex: Int): String?
+        fun onSaveImage(cropRect: Rect)
+        fun onCopyImage(cropRect: Rect)
+        fun onShareImage(cropRect: Rect)
     }
 
     private val isNightMode =
@@ -74,18 +78,44 @@ class SelectOverlayView(
         android.R.color.system_accent1_600,
         android.R.color.system_accent1_200,
     )
+    private val onAccentColor = themeColor(
+        android.R.color.system_neutral1_0,
+        android.R.color.system_accent1_900,
+    )
+    private val badgeSurfaceColor = themeColor(
+        android.R.color.system_neutral1_50,
+        android.R.color.system_neutral1_900,
+    )
+    private val badgeOnSurfaceColor = themeColor(
+        android.R.color.system_neutral1_900,
+        android.R.color.system_neutral1_100,
+    )
     private val cardCornerRadius = TaskCornerRadius.get(context)
     private val boxRadius = dp(6f)
+    private val imageBoxRadius = dp(10f)
     private val hitSlop = dp(8f)
+    private val badgeRadius = dp(13f)
+    private val badgeInset = dp(8f)
+    private val badgeIconHalf = dp(7.5f).roundToInt()
 
     private val scrimPaint = fillPaint(Color.argb(SCRIM_ALPHA, 0, 0, 0))
     private val boxFillPaint = fillPaint(Color.argb(56, 255, 255, 255))
     private val boxStrokePaint = strokePaint(Color.argb(140, 255, 255, 255), dp(1.25f))
+    private val imageFillPaint = fillPaint(Color.argb(18, 255, 255, 255))
+    private val imageStrokePaint = strokePaint(Color.argb(185, 255, 255, 255), dp(1.5f))
+    private val imageSelectedFillPaint = fillPaint(withAlpha(accentColor, 48))
     private val selectedFillPaint = fillPaint(withAlpha(accentColor, 105))
     private val selectedStrokePaint = strokePaint(withAlpha(accentColor, 235), dp(2f))
+    private val badgeBgPaint = fillPaint(withAlpha(badgeSurfaceColor, BADGE_ALPHA))
+    private val imageBadgeDrawable: Drawable? =
+        context.getDrawable(R.drawable.ic_select_image)?.mutate()
 
     private val viewBoxes = ArrayList<RectF>()
     private val selectedIndices = LinkedHashSet<Int>()
+
+    private val imageViewBoxes = ArrayList<RectF>()
+    private val imageBitmapBoxes = ArrayList<Rect>()
+    private var selectedImageIndex = -1
 
     private var isProcessing = false
     private var dragAnchor = -1
@@ -106,7 +136,9 @@ class SelectOverlayView(
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             menu.clear()
-            if (selectedIndices.isNotEmpty()) {
+            if (selectedImageIndex >= 0) {
+                populateImageMenu(menu)
+            } else if (selectedIndices.isNotEmpty()) {
                 populateTextMenu(menu)
             }
             return true
@@ -114,6 +146,10 @@ class SelectOverlayView(
 
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
             val handled = when (item.itemId) {
+                ID_SAVE -> {
+                    saveImageSelection()
+                    true
+                }
                 ID_COPY -> {
                     copySelection()
                     true
@@ -174,6 +210,8 @@ class SelectOverlayView(
         if (processing) {
             stopRevealAnimation()
             viewBoxes.clear()
+            imageViewBoxes.clear()
+            imageBitmapBoxes.clear()
             clearSelection()
             startScanPulse()
         } else {
@@ -182,14 +220,20 @@ class SelectOverlayView(
         invalidate()
     }
 
-    fun setDetectedBoxes(textBoxes: List<Rect>, thumbnailMatrix: Matrix?) {
+    fun setDetectedBoxes(textBoxes: List<Rect>, imageBoxes: List<Rect>, thumbnailMatrix: Matrix?) {
         isProcessing = false
         stopScanPulse()
         clearSelection()
         viewBoxes.clear()
+        imageViewBoxes.clear()
+        imageBitmapBoxes.clear()
         val matrix = thumbnailMatrix ?: Matrix.IDENTITY_MATRIX
         for (box in textBoxes) {
             viewBoxes.add(RectF(box).also(matrix::mapRect))
+        }
+        for (box in imageBoxes) {
+            imageBitmapBoxes.add(Rect(box))
+            imageViewBoxes.add(RectF(box).also(matrix::mapRect))
         }
         startRevealAnimation()
         requestFocus()
@@ -204,6 +248,7 @@ class SelectOverlayView(
 
     fun selectAll() {
         if (viewBoxes.isEmpty()) return
+        selectedImageIndex = -1
         selectedIndices.clear()
         for (i in viewBoxes.indices) {
             selectedIndices.add(i)
@@ -236,10 +281,19 @@ class SelectOverlayView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (isProcessing || viewBoxes.isNotEmpty()) {
+        if (isProcessing || hasDetectedBoxes()) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         }
         val alphaFactor = revealAlpha.coerceIn(0f, 1f)
+        for (i in imageViewBoxes.indices) {
+            val rect = imageViewBoxes[i]
+            val selected = selectedImageIndex == i
+            val fill = if (selected) imageSelectedFillPaint else imageFillPaint
+            val stroke = if (selected) selectedStrokePaint else imageStrokePaint
+            drawScaledAlphaRoundRect(canvas, rect, imageBoxRadius, fill, alphaFactor)
+            drawScaledAlphaRoundRect(canvas, rect, imageBoxRadius, stroke, alphaFactor)
+            drawImageBadge(canvas, rect, selected, alphaFactor)
+        }
         for (i in viewBoxes.indices) {
             val rect = viewBoxes[i]
             val selected = selectedIndices.contains(i)
@@ -273,6 +327,7 @@ class SelectOverlayView(
         val textHit = findBoxAt(x, y)
         if (textHit >= 0) {
             dragAnchor = textHit
+            selectedImageIndex = -1
             if (selectedIndices.size == 1 && selectedIndices.contains(textHit)) {
                 clearSelection()
                 return
@@ -283,6 +338,22 @@ class SelectOverlayView(
         }
 
         dragAnchor = -1
+        val imageHit = findImageBoxAt(x, y)
+        if (imageHit >= 0) {
+            if (selectedImageIndex == imageHit) {
+                clearSelection()
+                return
+            }
+            performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            classifyToken.incrementAndGet()
+            smartActions = emptyList()
+            selectedIndices.clear()
+            selectedImageIndex = imageHit
+            showOrUpdateActionMode()
+            invalidate()
+            return
+        }
+
         clearSelection()
     }
 
@@ -308,6 +379,15 @@ class SelectOverlayView(
         }
         finishActionMode()
         invalidate()
+    }
+
+    private fun populateImageMenu(menu: Menu) {
+        menu.add(Menu.NONE, ID_SAVE, 0, R.string.action_save)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(Menu.NONE, ID_COPY, 1, android.R.string.copy)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(Menu.NONE, ID_SHARE, 2, R.string.action_share)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
     }
 
     private fun populateTextMenu(menu: Menu) {
@@ -402,7 +482,7 @@ class SelectOverlayView(
                 emptyList()
             }
             MAIN_EXECUTOR.execute {
-                if (classifyToken.get() != token || selectedIndices.isEmpty()) {
+                if (classifyToken.get() != token || selectedImageIndex >= 0 || selectedIndices.isEmpty()) {
                     return@execute
                 }
                 smartActions = actions
@@ -450,16 +530,35 @@ class SelectOverlayView(
         classifyToken.incrementAndGet()
         smartActions = emptyList()
         selectedIndices.clear()
+        selectedImageIndex = -1
         invalidate()
     }
 
-    private fun hasActiveSelection(): Boolean = selectedIndices.isNotEmpty()
+    private fun hasDetectedBoxes(): Boolean = viewBoxes.isNotEmpty() || imageViewBoxes.isNotEmpty()
+
+    private fun hasActiveSelection(): Boolean = selectedImageIndex >= 0 || selectedIndices.isNotEmpty()
 
     private fun findBoxAt(x: Float, y: Float): Int =
         viewBoxes.indexOfFirst { rect ->
             x in (rect.left - hitSlop)..(rect.right + hitSlop) &&
                 y in (rect.top - hitSlop)..(rect.bottom + hitSlop)
         }
+
+    private fun findImageBoxAt(x: Float, y: Float): Int {
+        var bestIdx = -1
+        var bestArea = Float.MAX_VALUE
+        for (i in imageViewBoxes.indices) {
+            val rect = imageViewBoxes[i]
+            if (x in rect.left..rect.right && y in rect.top..rect.bottom) {
+                val area = rect.width() * rect.height()
+                if (area < bestArea) {
+                    bestArea = area
+                    bestIdx = i
+                }
+            }
+        }
+        return bestIdx
+    }
 
     private fun drawScaledAlphaRoundRect(
         canvas: Canvas,
@@ -474,7 +573,31 @@ class SelectOverlayView(
         paint.alpha = origAlpha
     }
 
+    private fun drawImageBadge(canvas: Canvas, rect: RectF, selected: Boolean, alphaFactor: Float) {
+        if (rect.width() < badgeRadius * 3f || rect.height() < badgeRadius * 3f) return
+        val cx = rect.right - badgeInset - badgeRadius
+        val cy = rect.bottom - badgeInset - badgeRadius
+        val baseBgColor = if (selected) accentColor else badgeSurfaceColor
+        val baseBgAlpha = if (selected) BADGE_SELECTED_ALPHA else BADGE_ALPHA
+        badgeBgPaint.color = withAlpha(baseBgColor, (baseBgAlpha * alphaFactor).roundToInt())
+        canvas.drawCircle(cx, cy, badgeRadius, badgeBgPaint)
+
+        val drawable = imageBadgeDrawable ?: return
+        drawable.setTint(if (selected) onAccentColor else badgeOnSurfaceColor)
+        drawable.alpha = (255 * alphaFactor).roundToInt().coerceIn(0, 255)
+        drawable.setBounds(
+            cx.roundToInt() - badgeIconHalf,
+            cy.roundToInt() - badgeIconHalf,
+            cx.roundToInt() + badgeIconHalf,
+            cy.roundToInt() + badgeIconHalf,
+        )
+        drawable.draw(canvas)
+    }
+
     private fun selectedBounds(): RectF? {
+        if (selectedImageIndex >= 0) {
+            return imageViewBoxes.getOrNull(selectedImageIndex)
+        }
         if (selectedIndices.isEmpty()) return null
         val union = RectF()
         for (idx in selectedIndices) {
@@ -483,13 +606,24 @@ class SelectOverlayView(
         return if (union.isEmpty) null else union
     }
 
+    private fun selectedImageRect(): Rect? =
+        imageBitmapBoxes.getOrNull(selectedImageIndex)?.let(::Rect)
+
     private fun selectedText(): String =
         selectedIndices.sorted()
             .mapNotNull(callbacks::getText)
             .filter { it.isNotBlank() }
             .joinToString("\n")
 
+    private fun saveImageSelection() {
+        selectedImageRect()?.let(callbacks::onSaveImage)
+    }
+
     private fun copySelection() {
+        selectedImageRect()?.let { rect ->
+            callbacks.onCopyImage(rect)
+            return
+        }
         val text = selectedText()
         if (text.isBlank()) return
         context.getSystemService(ClipboardManager::class.java)
@@ -497,6 +631,10 @@ class SelectOverlayView(
     }
 
     private fun shareSelection() {
+        selectedImageRect()?.let { rect ->
+            callbacks.onShareImage(rect)
+            return
+        }
         val text = selectedText()
         if (text.isBlank()) return
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -571,11 +709,14 @@ class SelectOverlayView(
         private const val SCRIM_ALPHA = 40
         private const val SCAN_MIN_ALPHA = 28
         private const val SCAN_MAX_ALPHA = 72
+        private const val BADGE_ALPHA = 220
+        private const val BADGE_SELECTED_ALPHA = 240
         private const val SCAN_PULSE_DURATION_MS = 650L
         private const val REVEAL_DURATION_MS = 180L
-        private const val ID_COPY = 1
-        private const val ID_SHARE = 2
-        private const val ID_SELECT_ALL = 3
+        private const val ID_SAVE = 1
+        private const val ID_COPY = 2
+        private const val ID_SHARE = 3
+        private const val ID_SELECT_ALL = 4
         private const val ID_SMART_BASE = 100
         private const val ID_PROCESS_TEXT_BASE = 200
     }

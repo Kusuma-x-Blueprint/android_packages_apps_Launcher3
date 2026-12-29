@@ -21,5 +21,7 @@ import android.os.SharedMemory;
 
 interface IOcrService {
     List<Rect> detectText(in SharedMemory imageMemory, int width, int height);
+    List<Rect> detectImages(
+            in SharedMemory imageMemory, int width, int height, in List<Rect> textBoxes);
     String recognizeRegion(in SharedMemory imageMemory, int width, int height, in Rect cropRect);
 }

@@ -18,5 +18,7 @@
     <string name="action_select">Select</string>
     <string name="action_select_all">Select all</string>
     <string name="action_close_select">Close</string>
+    <string name="action_save">Save</string>
     <string name="overview_select_no_text">No text found</string>
+    <string name="overview_select_no_content">No text or images found</string>
 </resources>

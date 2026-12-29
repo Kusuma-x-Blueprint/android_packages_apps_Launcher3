@@ -19,10 +19,13 @@ package com.android.quickstep;
 import static android.content.Intent.EXTRA_STREAM;
 import static android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION;
 
+import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
 import static com.android.quickstep.util.ImageActionUtils.persistBitmapAndStartActivity;
 
 import android.app.prediction.AppTarget;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
@@ -30,6 +33,7 @@ import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.net.Uri;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -106,6 +110,39 @@ public class ImageActionsApi {
     @UiThread
     public void startShareActivity(Rect crop) {
         ImageActionUtils.startShareActivity(mContext, mBitmapSupplier, crop, null, TAG);
+    }
+
+    @UiThread
+    public void copyImage(@Nullable Rect crop) {
+        UI_HELPER_EXECUTOR.execute(() -> {
+            Bitmap bitmap = mBitmapSupplier.get();
+            if (bitmap == null) {
+                Log.e(TAG, "No snapshot available, not copying image.");
+                return;
+            }
+            Uri uri = ImageActionUtils.getImageUri(bitmap, crop, mContext, TAG);
+            MAIN_EXECUTOR.execute(() -> {
+                ClipboardManager clipboard = mContext.getSystemService(ClipboardManager.class);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(
+                            ClipData.newUri(mContext.getContentResolver(), "Overview Image", uri));
+                }
+            });
+        });
+    }
+
+    @UiThread
+    public void saveCroppedImage(@Nullable Rect crop, Rect screenBounds, Task.TaskKey task) {
+        UI_HELPER_EXECUTOR.execute(() -> {
+            Bitmap bitmap = mBitmapSupplier.get();
+            if (bitmap == null) {
+                Log.e(TAG, "No snapshot available, not saving image.");
+                return;
+            }
+            Bitmap cropped = ImageActionUtils.cropBitmap(bitmap, crop);
+            ImageActionUtils.saveScreenshot(
+                    mSystemUiProxy, cropped, screenBounds, Insets.NONE, task);
+        });
     }
 
     /**
