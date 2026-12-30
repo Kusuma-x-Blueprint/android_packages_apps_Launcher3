@@ -30,7 +30,6 @@ import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Build;
-import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -233,25 +232,35 @@ public class TaskOverlayFactory {
                 getActionsView().updateDisabledFlags(DISABLED_NO_THUMBNAIL, thumbnail == null);
             }
 
+            TaskView taskView = mTaskContainer.getTaskView();
             if (thumbnail != null) {
                 if (!enableRefactorTaskThumbnail()) {
                     getActionsView().updateDisabledFlags(DISABLED_ROTATED, rotated);
                 }
                 getActionsView().setCallbacks(new OverlayUICallbacksImpl(isRealSnapshot(), task));
-                mTaskContainer.getSnapshotView().setOnLongClickListener(v -> {
-                    if (mIsSelectModeActive
-                            || mTaskContainer.getTaskView() instanceof GroupedTaskView
-                            || mTaskContainer.getTaskView() instanceof DesktopTaskView
-                            || isThumbnailRotationDifferentFromTask()) {
-                        return false;
-                    }
-                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    endLiveTileMode(() -> enterSelectMode(task));
-                    return true;
-                });
+                if (taskView instanceof GroupedTaskView || taskView instanceof DesktopTaskView) {
+                    clearTaskLongClickListener(taskView);
+                } else {
+                    taskView.setOnLongClickListener(v -> {
+                        RecentsView recentsView = taskView.getRecentsView();
+                        if (mIsSelectModeActive
+                                || recentsView == null
+                                || recentsView.isSplitSelectionActive()
+                                || isThumbnailRotationDifferentFromTask()) {
+                            return false;
+                        }
+                        endLiveTileMode(() -> enterSelectMode(task));
+                        return true;
+                    });
+                }
             } else {
-                mTaskContainer.getSnapshotView().setOnLongClickListener(null);
+                clearTaskLongClickListener(taskView);
             }
+        }
+
+        private static void clearTaskLongClickListener(TaskView taskView) {
+            taskView.setOnLongClickListener(null);
+            taskView.setLongClickable(false);
         }
 
         /**
@@ -485,7 +494,7 @@ public class TaskOverlayFactory {
          */
         public void reset() {
             cleanupSelectMode();
-            mTaskContainer.getSnapshotView().setOnLongClickListener(null);
+            clearTaskLongClickListener(mTaskContainer.getTaskView());
             setThumbnailState(null);
         }
 
