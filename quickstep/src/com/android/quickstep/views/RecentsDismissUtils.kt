@@ -327,91 +327,55 @@ constructor(
             recentsView.mUtils.taskViews.partition { taskView ->
                 TaskLockUtils.isTaskLocked(recentsView.context, taskView)
             }
+        val hasLockedTasks = lockedTaskViews.isNotEmpty()
+        val groupTasksToRemove =
+            if (hasLockedTasks) unlockedTaskViews.mapNotNull { it.groupTask } else emptyList()
 
-        if (lockedTaskViews.isEmpty()) {
-            val allDismissSprings =
-                recentsView.mUtils.taskViews
-                    .reversed()
-                    .filter { taskView -> recentsView.isTaskViewVisible(taskView) }
-                    .mapNotNull { createDismissedTaskViewSpringAnimation(it) }
-            SpringSet(SpringAnimation(FloatValueHolder()).setSpring(SpringForce(1f)))
-                .playTogether(allDismissSprings)
-                .addEndListener {
-                    with(recentsView) {
-                        // Remove desktops first, since desks can be empty (so they have no recent
-                        // tasks), and closing all tasks on a desk doesn't always necessarily mean that
-                        // the desk will be removed. So, there are no guarantees that the below call to
-                        // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
-                        systemUiProxy.removeAllDesks(DesktopModeTransitionSource.RECENTS)
-
-                        // Remove all the task views now
-                        finishRecentsAnimation(/* toHome */ true, /* shouldPip */ false) {
-                            uiHelperExecutor.execute { activityManagerWrapper.removeAllRecentTasks() }
-                            removeAllTaskViews()
-                            if (!mUtils.isInDesktopFirstMode()) {
-                                startHome()
-                            }
-                            onDismissAnimationEnds()
-                            InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
-                        }
-                    }
-                }
-                .start()
-            return
-        }
-
-        if (unlockedTaskViews.isEmpty()) {
-            recentsView.onDismissAnimationEnds()
-            InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
-            return
-        }
-
-        val hasRunningUnlockedTask = unlockedTaskViews.any { it.isRunningTask }
-        val onFinishUnlockedDismiss = {
-            with(recentsView) {
-                resetTaskVisuals()
-                mAnyTaskHasBeenDismissed = true
-                unlockedTaskViews.forEach { taskView ->
-                    val groupTask = taskView.groupTask
-                    if (groupTask != null) {
-                        removeGroupTaskInternal(groupTask)
-                    }
-                    removeViewInLayout(taskView)
-                    mTopRowIdSet.remove(taskView.taskViewId)
-                    taskView.isBeingDismissed = false
-                }
-                updateCurveProperties()
-                loadVisibleTaskData(TaskView.FLAG_UPDATE_ALL)
-                updateUiAfterTaskRemoval(
-                    dismissedTaskView = null,
-                    pageToSnapTo = 0,
-                )
-                InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
-            }
-        }
-        val finishRemoval = {
-            if (recentsView.enableDrawingLiveTile && hasRunningUnlockedTask) {
-                recentsView.finishRecentsAnimation(
-                    /* toHome */ true,
-                    /* shouldPip */ false,
-                    onFinishUnlockedDismiss,
-                )
-            } else {
-                onFinishUnlockedDismiss()
-            }
-        }
-
-        val unlockedDismissSprings =
+        val dismissSprings =
             unlockedTaskViews
                 .reversed()
                 .filter { taskView -> recentsView.isTaskViewVisible(taskView) }
                 .mapNotNull { createDismissedTaskViewSpringAnimation(it) }
-        if (unlockedDismissSprings.isEmpty()) {
-            finishRemoval()
+
+        val onFinishDismiss = {
+            with(recentsView) {
+                if (!hasLockedTasks) {
+                    // Remove desktops first, since desks can be empty (so they have no recent
+                    // tasks), and closing all tasks on a desk doesn't always necessarily mean that
+                    // the desk will be removed. So, there are no guarantees that the below call to
+                    // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
+                    systemUiProxy.removeAllDesks(DesktopModeTransitionSource.RECENTS)
+                }
+
+                // Remove the task views now
+                finishRecentsAnimation(/* toHome */ true, /* shouldPip */ false) {
+                    if (!hasLockedTasks) {
+                        uiHelperExecutor.execute { activityManagerWrapper.removeAllRecentTasks() }
+                        removeAllTaskViews()
+                    } else {
+                        groupTasksToRemove.forEach { removeGroupTaskInternal(it) }
+                        unlockedTaskViews.forEach { taskView ->
+                            removeView(taskView)
+                            mTopRowIdSet.remove(taskView.taskViewId)
+                            taskView.isBeingDismissed = false
+                        }
+                        resetTaskVisuals()
+                    }
+                    if (!mUtils.isInDesktopFirstMode()) {
+                        startHome()
+                    }
+                    onDismissAnimationEnds()
+                    InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL)
+                }
+            }
+        }
+
+        if (dismissSprings.isEmpty()) {
+            onFinishDismiss()
         } else {
             SpringSet(SpringAnimation(FloatValueHolder()).setSpring(SpringForce(1f)))
-                .playTogether(unlockedDismissSprings)
-                .addEndListener { finishRemoval() }
+                .playTogether(dismissSprings)
+                .addEndListener { onFinishDismiss() }
                 .start()
         }
     }

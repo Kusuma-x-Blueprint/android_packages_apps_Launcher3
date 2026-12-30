@@ -4505,22 +4505,22 @@ public abstract class RecentsView<
         PendingAnimation anim = new PendingAnimation(duration);
 
         List<TaskView> unlockedTaskViews = new ArrayList<>();
+        List<GroupTask> groupTasksToRemove = new ArrayList<>();
         boolean hasLockedTask = false;
-        boolean hasRunningUnlockedTask = false;
         for (TaskView taskView : getTaskViews()) {
             if (TaskLockUtils.isTaskLocked(getContext(), taskView)) {
                 hasLockedTask = true;
             } else {
                 unlockedTaskViews.add(taskView);
-                if (taskView.isRunningTask()) {
-                    hasRunningUnlockedTask = true;
+                GroupTask groupTask = taskView.getGroupTask();
+                if (groupTask != null) {
+                    groupTasksToRemove.add(groupTask);
                 }
                 addDismissedTaskAnimations(taskView, duration, anim);
             }
         }
 
         final boolean finalHasLockedTask = hasLockedTask;
-        final boolean finalHasRunningUnlockedTask = hasRunningUnlockedTask;
         mPendingAnimation = anim;
         mPendingAnimation.addEndListener(isSuccess -> {
             if (isSuccess) {
@@ -4531,48 +4531,28 @@ public abstract class RecentsView<
                     // `ActivityManagerWrapper::removeAllRecentTasks()` will be enough.
                     SystemUiProxy.INSTANCE.get(getContext()).removeAllDesks(
                             DesktopModeTransitionSource.RECENTS);
+                }
 
-                    // Remove all the task views now
-                    finishRecentsAnimation(true /* toHome */, false /* shouldPip */, () -> {
+                // Remove the task views now
+                finishRecentsAnimation(true /* toHome */, false /* shouldPip */, () -> {
+                    if (!finalHasLockedTask) {
                         UI_HELPER_EXECUTOR.getHandler().post(
                                 ActivityManagerWrapper.getInstance()::removeAllRecentTasks);
                         removeAllTaskViews();
-                        startHome();
-                        InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL);
-                    });
-                } else if (!unlockedTaskViews.isEmpty()) {
-                    Runnable finishUnlockedRemoval = () -> {
-                        resetTaskVisuals();
-                        mAnyTaskHasBeenDismissed = true;
+                    } else {
+                        for (GroupTask groupTask : groupTasksToRemove) {
+                            removeGroupTaskInternal(groupTask);
+                        }
                         for (TaskView taskView : unlockedTaskViews) {
-                            GroupTask groupTask = taskView.getGroupTask();
-                            if (groupTask != null) {
-                                removeGroupTaskInternal(groupTask);
-                            }
-                            removeViewInLayout(taskView);
+                            removeView(taskView);
                             mTopRowIdSet.remove(taskView.getTaskViewId());
                             taskView.setBeingDismissed(false);
                         }
-                        updateTaskSize();
-                        mUtils.updateChildTaskOrientations();
-                        updateScrollSynchronously();
-                        setCurrentPage(0);
-                        updateCurveProperties();
-                        loadVisibleTaskData(TaskView.FLAG_UPDATE_ALL);
-                        updateCurrentTaskActionsVisibility();
-                        onDismissAnimationEnds();
-                        InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL);
-                    };
-                    if (getEnableDrawingLiveTile() && finalHasRunningUnlockedTask) {
-                        finishRecentsAnimation(true /* toHome */, false /* shouldPip */,
-                                finishUnlockedRemoval);
-                    } else {
-                        finishUnlockedRemoval.run();
+                        resetTaskVisuals();
                     }
-                } else {
-                    onDismissAnimationEnds();
+                    startHome();
                     InteractionJankMonitorWrapper.end(Cuj.CUJ_LAUNCHER_OVERVIEW_CLEAR_ALL);
-                }
+                });
             }
             mPendingAnimation = null;
         });
