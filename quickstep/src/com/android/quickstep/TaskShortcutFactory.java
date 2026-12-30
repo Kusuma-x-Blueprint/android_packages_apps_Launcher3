@@ -570,7 +570,17 @@ public interface TaskShortcutFactory {
         public void onClick(View view) {
             dismissTaskMenuView();
             boolean locked = TaskLockUtils.toggleLock(mContext, mPackageName);
-            if (mTaskContainer.getIconView() instanceof IconAppChipView chipView) {
+            RecentsView<?, ?> recentsView = mTaskContainer.getTaskView().getRecentsView();
+            if (recentsView != null) {
+                for (TaskView taskView : recentsView.getTaskViews()) {
+                    for (TaskContainer container : taskView.getTaskContainers()) {
+                        if (mPackageName.equals(TaskLockUtils.getPackageName(container.getTask()))
+                                && container.getIconView() instanceof IconAppChipView chipView) {
+                            chipView.setLocked(locked);
+                        }
+                    }
+                }
+            } else if (mTaskContainer.getIconView() instanceof IconAppChipView chipView) {
                 chipView.setLocked(locked);
             }
             CharSequence appTitle = TaskUtils.getTitle(mContext, mUserId, mPackageName);
