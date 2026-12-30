@@ -46,6 +46,7 @@ import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.views.Snackbar;
 import com.android.quickstep.recents.domain.usecase.ThumbnailPosition;
 import com.android.quickstep.task.select.data.OcrClient;
+import com.android.quickstep.task.select.data.RecognizedWord;
 import com.android.quickstep.task.select.ui.SelectOverlayView;
 import com.android.quickstep.util.RecentsOrientedState;
 import com.android.quickstep.views.DesktopTaskView;
@@ -351,9 +352,9 @@ public class TaskOverlayFactory {
                 }
 
                 @Override
-                public void onBoxRecognized(int index, @NonNull String text) {
+                public void onLineRecognized(int lineIndex, @NonNull List<RecognizedWord> words) {
                     if (mIsSelectModeActive && mSelectOverlayView != null) {
-                        mSelectOverlayView.onBoxTextReady(index);
+                        mSelectOverlayView.onLineRecognized(lineIndex, words);
                     }
                 }
 
@@ -369,16 +370,10 @@ public class TaskOverlayFactory {
         private SelectOverlayView createSelectOverlay(Context context, Task task) {
             return new SelectOverlayView(context, new SelectOverlayView.Callbacks() {
                 @Override
-                public void onBoxPrioritized(int boxIndex) {
+                public void onLinePrioritized(int lineIndex) {
                     if (mOcrClient != null) {
-                        mOcrClient.prioritizeBox(boxIndex);
+                        mOcrClient.prioritizeLine(lineIndex);
                     }
-                }
-
-                @Nullable
-                @Override
-                public String getText(int boxIndex) {
-                    return mOcrClient != null ? mOcrClient.getRecognizedText(boxIndex) : null;
                 }
 
                 @Override

@@ -18,8 +18,13 @@ package com.android.quickstep.task.select.data.tflite
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.util.Log
+import com.android.quickstep.task.select.data.RecognizedWord
 import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal class TfliteTextRecognizer(
@@ -29,34 +34,89 @@ internal class TfliteTextRecognizer(
     private val dictionary: List<String> = loadDictionary(assets)
     private val timeSteps: Int
     private val numClasses: Int
+    private val stepPx: Float
     private val pixels = IntArray(INPUT_HEIGHT * INPUT_WIDTH)
     private val inputArray = FloatArray(INPUT_HEIGHT * INPUT_WIDTH * 3)
     private val inputBuf = DirectFloatBuffer(INPUT_HEIGHT * INPUT_WIDTH * 3)
     private val outputBuf: DirectFloatBuffer
+    private val bestIndices: IntArray
 
     init {
         val outShape = interpreter.getOutputTensor(0).shape()
         timeSteps = outShape[1]
         numClasses = outShape[2]
+        stepPx = INPUT_WIDTH.toFloat() / timeSteps
         outputBuf = DirectFloatBuffer(timeSteps * numClasses)
+        bestIndices = IntArray(timeSteps)
     }
 
-    fun recognize(cropBitmap: Bitmap): String {
-        if (cropBitmap.width < 2 || cropBitmap.height < 2) return ""
+    fun recognizeWords(cropBitmap: Bitmap, cropBounds: Rect): List<RecognizedWord> {
+        val width = cropBitmap.width
+        val height = cropBitmap.height
+        if (width < 2 || height < 2) return emptyList()
 
-        val drawWidth = (INPUT_HEIGHT * cropBitmap.width.toFloat() / cropBitmap.height)
+        val aspect = width.toFloat() / height
+        val tokens = if (aspect <= MAX_CHUNK_ASPECT) {
+            recognizeChunk(cropBitmap, cropBounds.left, cropBounds.right)
+        } else {
+            recognizeWideLine(cropBitmap, cropBounds)
+        }
+        return tokensToWords(tokens, cropBounds)
+    }
+
+    private fun recognizeWideLine(cropBitmap: Bitmap, cropBounds: Rect): List<CtcToken> {
+        val width = cropBitmap.width
+        val height = cropBitmap.height
+        val chunkWidth = max((height * MAX_CHUNK_ASPECT).roundToInt(), MIN_CHUNK_WIDTH)
+        val overlap = max((chunkWidth * CHUNK_OVERLAP_RATIO).roundToInt(), (height * 1.5f).roundToInt())
+        val stride = max(1, chunkWidth - overlap)
+
+        val chunkRanges = ArrayList<IntArray>()
+        var x = 0
+        while (x < width) {
+            val end = min(width, x + chunkWidth)
+            if (end - x < overlap && chunkRanges.isNotEmpty()) {
+                val tailStart = max(0, width - chunkWidth)
+                chunkRanges.add(intArrayOf(tailStart, width))
+                break
+            }
+            chunkRanges.add(intArrayOf(x, end))
+            if (end == width) break
+            x += stride
+        }
+
+        val chunkTokens = ArrayList<List<CtcToken>>(chunkRanges.size)
+        for (range in chunkRanges) {
+            val relLeft = range[0]
+            val relRight = range[1]
+            val subBitmap = Bitmap.createBitmap(cropBitmap, relLeft, 0, relRight - relLeft, height)
+            try {
+                chunkTokens.add(
+                    recognizeChunk(subBitmap, cropBounds.left + relLeft, cropBounds.left + relRight)
+                )
+            } finally {
+                if (subBitmap !== cropBitmap) subBitmap.recycle()
+            }
+        }
+        return stitchChunks(chunkTokens, chunkRanges, cropBounds.left, height)
+    }
+
+    private fun recognizeChunk(chunkBitmap: Bitmap, chunkLeft: Int, chunkRight: Int): List<CtcToken> {
+        if (chunkBitmap.width < 2 || chunkBitmap.height < 2) return emptyList()
+
+        val drawWidth = (INPUT_HEIGHT * chunkBitmap.width.toFloat() / chunkBitmap.height)
             .roundToInt()
             .coerceIn(1, INPUT_WIDTH)
-        val scaled = Bitmap.createScaledBitmap(cropBitmap, drawWidth, INPUT_HEIGHT, true)
+        val scaled = Bitmap.createScaledBitmap(chunkBitmap, drawWidth, INPUT_HEIGHT, true)
         try {
             writeNormalizedInput(scaled, drawWidth)
         } finally {
-            if (scaled !== cropBitmap) scaled.recycle()
+            if (scaled !== chunkBitmap) scaled.recycle()
         }
 
         outputBuf.clearForOutput()
         interpreter.run(inputBuf.byteBuffer, outputBuf.byteBuffer)
-        return decodeCtc()
+        return decodeCtcTokens(drawWidth, chunkLeft, chunkRight)
     }
 
     private fun writeNormalizedInput(scaled: Bitmap, drawWidth: Int) {
@@ -81,23 +141,181 @@ internal class TfliteTextRecognizer(
         inputBuf.writeAll(inputArray)
     }
 
-    private fun decodeCtc(): String {
-        val result = StringBuilder()
-        var prevIndex = BLANK_TOKEN
-
+    private fun decodeCtcTokens(
+        drawWidth: Int,
+        chunkLeft: Int,
+        chunkRight: Int,
+    ): List<CtcToken> {
         for (t in 0 until timeSteps) {
-            val bestIndex = argMax(offset = t * numClasses)
+            bestIndices[t] = argMax(offset = t * numClasses)
+        }
+
+        val tokens = ArrayList<CtcToken>()
+        val chunkSpan = (chunkRight - chunkLeft).toFloat()
+        val drawWidthF = drawWidth.toFloat()
+        var prevIndex = BLANK_TOKEN
+        var t = 0
+        while (t < timeSteps) {
+            val bestIndex = bestIndices[t]
             if (bestIndex != BLANK_TOKEN && bestIndex != prevIndex) {
+                val startT = t
+                var endT = t
+                while (endT + 1 < timeSteps && bestIndices[endT + 1] == bestIndex) {
+                    endT++
+                }
                 // PP-OCRv6 classes: 0 = CTC blank, 1..dict.size = dictionary, dict.size + 1 = space.
                 val dictIndex = bestIndex - 1
-                when {
-                    dictIndex in dictionary.indices -> result.append(dictionary[dictIndex])
-                    dictIndex == dictionary.size -> result.append(' ')
+                val tokenText = when {
+                    dictIndex in dictionary.indices -> dictionary[dictIndex]
+                    dictIndex == dictionary.size -> " "
+                    else -> null
                 }
+                if (tokenText != null) {
+                    val px0 = ((startT - LEFT_SHIFT_STEPS) * stepPx).coerceIn(0f, drawWidthF)
+                    val px1 = ((endT + 1f + RIGHT_PAD_STEPS) * stepPx).coerceIn(px0, drawWidthF)
+                    val x0 = chunkLeft + (px0 / drawWidthF) * chunkSpan
+                    val x1 = chunkLeft + (px1 / drawWidthF) * chunkSpan
+                    tokens.add(CtcToken(tokenText, x0, x1))
+                }
+                t = endT
             }
             prevIndex = bestIndex
+            t++
         }
-        return result.toString().trim()
+        return tokens
+    }
+
+    private fun stitchChunks(
+        chunkTokens: List<List<CtcToken>>,
+        chunkRanges: List<IntArray>,
+        baseLeft: Int,
+        lineHeight: Int,
+    ): List<CtcToken> {
+        if (chunkTokens.isEmpty()) return emptyList()
+        var merged = chunkTokens[0].toMutableList()
+
+        for (k in 1 until chunkTokens.size) {
+            val next = chunkTokens[k]
+            if (next.isEmpty()) continue
+            if (merged.isEmpty()) {
+                merged = next.toMutableList()
+                continue
+            }
+
+            val ovStart = (baseLeft + chunkRanges[k][0]).toFloat()
+            val ovEnd = (baseLeft + chunkRanges[k - 1][1]).toFloat()
+            val midX = 0.5f * (ovStart + ovEnd)
+            val margin = lineHeight * 1.5f
+            val maxXDiff = max(lineHeight * 1.5f, (ovEnd - ovStart) * 0.45f)
+
+            val aCandidates = ArrayList<Int>()
+            for (i in merged.indices) {
+                if (merged[i].x1 >= ovStart - margin) aCandidates.add(i)
+            }
+            val bCandidates = ArrayList<Int>()
+            for (j in next.indices) {
+                if (next[j].x0 <= ovEnd + margin) bCandidates.add(j)
+            }
+
+            var bestScore = Float.NEGATIVE_INFINITY
+            var bestA = -1
+            var bestB = -1
+            var bestRun = 0
+            val ovSpan = max(1f, ovEnd - ovStart)
+
+            for (ai in aCandidates) {
+                for (bj in bCandidates) {
+                    var run = 0
+                    while (ai + run < merged.size &&
+                        bj + run < next.size &&
+                        merged[ai + run].text == next[bj + run].text
+                    ) {
+                        val axC = merged[ai + run].centerX()
+                        val bxC = next[bj + run].centerX()
+                        if (abs(axC - bxC) > maxXDiff) break
+                        run++
+                    }
+                    if (run >= 2) {
+                        val midTokX = merged[ai + run / 2].centerX()
+                        val distPenalty = abs(midTokX - midX) / ovSpan
+                        val score = run - 0.1f * distPenalty
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestA = ai
+                            bestB = bj
+                            bestRun = run
+                        }
+                    }
+                }
+            }
+
+            val combined = ArrayList<CtcToken>(merged.size + next.size)
+            if (bestRun >= 2) {
+                var splitOff = bestRun / 2
+                for (off in 0 until bestRun) {
+                    if (merged[bestA + off].text == " ") {
+                        splitOff = off
+                        break
+                    }
+                }
+                for (i in 0 until bestA + splitOff) combined.add(merged[i])
+                for (j in bestB + splitOff until next.size) combined.add(next[j])
+            } else {
+                for (tok in merged) if (tok.centerX() < midX) combined.add(tok)
+                for (tok in next) if (tok.centerX() >= midX) combined.add(tok)
+            }
+            merged = combined
+        }
+        return merged
+    }
+
+    private fun tokensToWords(tokens: List<CtcToken>, lineBounds: Rect): List<RecognizedWord> {
+        val words = ArrayList<RecognizedWord>()
+        val builder = StringBuilder()
+        var wordLeft = Float.POSITIVE_INFINITY
+        var wordRight = Float.NEGATIVE_INFINITY
+
+        fun flush() {
+            if (builder.isEmpty()) return
+            val left = wordLeft.roundToInt().coerceIn(lineBounds.left, lineBounds.right - MIN_WORD_PX)
+            val right = wordRight.roundToInt().coerceIn(left + MIN_WORD_PX, lineBounds.right)
+            words.add(
+                RecognizedWord().apply {
+                    text = builder.toString()
+                    bounds = Rect(left, lineBounds.top, right, lineBounds.bottom)
+                }
+            )
+            builder.setLength(0)
+            wordLeft = Float.POSITIVE_INFINITY
+            wordRight = Float.NEGATIVE_INFINITY
+        }
+
+        for (token in tokens) {
+            if (token.text == " ") {
+                flush()
+            } else {
+                builder.append(token.text)
+                if (token.x0 < wordLeft) wordLeft = token.x0
+                if (token.x1 > wordRight) wordRight = token.x1
+            }
+        }
+        flush()
+
+        if (words.size == 1) {
+            words[0].bounds = Rect(lineBounds)
+            return words
+        }
+
+        for (i in 0 until words.size - 1) {
+            val leftRect = words[i].bounds
+            val rightRect = words[i + 1].bounds
+            if (leftRect.right > rightRect.left - ADJACENT_GAP_PX) {
+                val mid = (leftRect.right + rightRect.left) / 2
+                leftRect.right = max(leftRect.left + MIN_WORD_PX, mid - 1)
+                rightRect.left = min(rightRect.right - MIN_WORD_PX, mid + 1)
+            }
+        }
+        return words
     }
 
     private fun argMax(offset: Int): Int {
@@ -121,6 +339,14 @@ internal class TfliteTextRecognizer(
             emptyList()
         }
 
+    private data class CtcToken(
+        val text: String,
+        val x0: Float,
+        val x1: Float,
+    ) {
+        fun centerX(): Float = 0.5f * (x0 + x1)
+    }
+
     companion object {
         private const val MODEL_ASSET = "models/ppocr_rec.tflite"
 
@@ -130,5 +356,14 @@ internal class TfliteTextRecognizer(
         private const val INPUT_HEIGHT = 48
         private const val INPUT_WIDTH = 320
         private const val INV_127_5 = 1f / 127.5f
+
+        private const val MAX_CHUNK_ASPECT = 10f
+        private const val CHUNK_OVERLAP_RATIO = 0.25f
+        private const val MIN_CHUNK_WIDTH = 16
+        // PP-OCRv6 CTC spikes fire near the right half of each glyph (~0.9 steps past left edge).
+        private const val LEFT_SHIFT_STEPS = 0.90f
+        private const val RIGHT_PAD_STEPS = 0.15f
+        private const val MIN_WORD_PX = 2
+        private const val ADJACENT_GAP_PX = 2
     }
 }

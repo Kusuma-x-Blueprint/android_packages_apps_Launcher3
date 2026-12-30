@@ -56,12 +56,13 @@ class OcrService : Service() {
             width: Int,
             height: Int,
             cropRect: Rect?,
-        ): String =
-            withMappedMemory(imageMemory, width, height, fallback = "") { buffer ->
-                val clamped = cropRect?.let { clampRect(it, width, height) } ?: return@withMappedMemory ""
+        ): List<RecognizedWord> =
+            withMappedMemory(imageMemory, width, height, fallback = emptyList()) { buffer ->
+                val clamped = cropRect?.let { clampRect(it, width, height) }
+                    ?: return@withMappedMemory emptyList()
                 val crop = readCropBitmap(buffer, width, clamped)
                 try {
-                    withRecognizer { it.recognize(crop) } ?: ""
+                    withRecognizer { it.recognizeWords(crop, clamped) } ?: emptyList()
                 } finally {
                     crop.recycle()
                 }

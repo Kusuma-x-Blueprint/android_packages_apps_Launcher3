@@ -37,7 +37,7 @@ class OcrClient(private val context: Context) {
 
     interface Callback {
         fun onBoxesDetected(textBoxes: List<Rect>, imageBoxes: List<Rect>)
-        fun onBoxRecognized(index: Int, text: String)
+        fun onLineRecognized(lineIndex: Int, words: List<@JvmSuppressWildcards RecognizedWord>)
         fun onError(message: String)
     }
 
@@ -53,7 +53,7 @@ class OcrClient(private val context: Context) {
     private var imageWidth = 0
     private var imageHeight = 0
     private var boxes: List<Rect> = emptyList()
-    private var texts: Array<String?> = emptyArray()
+    private var recognizedLines = BooleanArray(0)
     private val recognitionQueue = ArrayDeque<Int>()
     private var pendingSession: PendingSession? = null
 
@@ -103,14 +103,10 @@ class OcrClient(private val context: Context) {
         }
     }
 
-    fun prioritizeBox(boxIndex: Int) = synchronized(stateLock) {
-        if (boxIndex !in texts.indices || texts[boxIndex] != null) return@synchronized
-        recognitionQueue.remove(boxIndex)
-        recognitionQueue.addFirst(boxIndex)
-    }
-
-    fun getRecognizedText(boxIndex: Int): String? = synchronized(stateLock) {
-        texts.getOrNull(boxIndex)
+    fun prioritizeLine(lineIndex: Int) = synchronized(stateLock) {
+        if (lineIndex !in recognizedLines.indices || recognizedLines[lineIndex]) return@synchronized
+        recognitionQueue.remove(lineIndex)
+        recognitionQueue.addFirst(lineIndex)
     }
 
     fun closeSession() {
@@ -163,7 +159,7 @@ class OcrClient(private val context: Context) {
             synchronized(stateLock) {
                 if (!isSessionActive(session)) return
                 boxes = detected
-                texts = arrayOfNulls(detected.size)
+                recognizedLines = BooleanArray(detected.size)
                 recognitionQueue.clear()
                 detected.indices.forEach(recognitionQueue::addLast)
             }
@@ -198,7 +194,7 @@ class OcrClient(private val context: Context) {
     private fun drainRecognitionQueue(session: Int, svc: IOcrService, callback: Callback) {
         while (isSessionActive(session)) {
             val next = pollNextJob() ?: return
-            val text = try {
+            val words = try {
                 svc.recognizeRegion(next.memory, next.width, next.height, next.rect).orEmpty()
             } catch (e: DeadObjectException) {
                 Log.w(TAG, "OCR service died during recognition", e)
@@ -207,15 +203,15 @@ class OcrClient(private val context: Context) {
                 postToMain(session) { callback.onError("OCR service disconnected") }
                 return
             } catch (e: Exception) {
-                Log.w(TAG, "Recognition failed for box ${next.index}", e)
-                ""
+                Log.w(TAG, "Recognition failed for line ${next.index}", e)
+                emptyList()
             }
 
             synchronized(stateLock) {
                 if (!isSessionActive(session)) return
-                if (next.index in texts.indices) texts[next.index] = text
+                if (next.index in recognizedLines.indices) recognizedLines[next.index] = true
             }
-            postToMain(session) { callback.onBoxRecognized(next.index, text) }
+            postToMain(session) { callback.onLineRecognized(next.index, words) }
         }
     }
 
@@ -240,7 +236,7 @@ class OcrClient(private val context: Context) {
         clearPendingSession()
         val oldMemory = synchronized(stateLock) {
             boxes = emptyList()
-            texts = emptyArray()
+            recognizedLines = BooleanArray(0)
             recognitionQueue.clear()
             sharedMemory.also { sharedMemory = null }
         }
