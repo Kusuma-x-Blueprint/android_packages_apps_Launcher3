@@ -160,8 +160,24 @@ public class ImageActionsApi {
                 return;
             }
             Bitmap cropped = ImageActionUtils.cropBitmap(bitmap, crop);
-            ImageActionUtils.saveScreenshot(
-                    mSystemUiProxy, cropped, screenBounds, Insets.NONE, task);
+            Bitmap hardwareBitmap = cropped.getConfig() == Bitmap.Config.HARDWARE
+                    ? cropped
+                    : cropped.copy(Bitmap.Config.HARDWARE, false);
+            if (cropped != bitmap && cropped != hardwareBitmap) {
+                cropped.recycle();
+            }
+            if (hardwareBitmap == null) {
+                Log.e(TAG, "Failed to create hardware bitmap, not saving image.");
+                return;
+            }
+            try {
+                ImageActionUtils.saveScreenshot(
+                        mSystemUiProxy, hardwareBitmap, screenBounds, Insets.NONE, task);
+            } finally {
+                if (hardwareBitmap != bitmap) {
+                    hardwareBitmap.recycle();
+                }
+            }
         });
     }
 
