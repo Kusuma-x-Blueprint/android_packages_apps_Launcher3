@@ -17,4 +17,10 @@
     <string name="action_unlock">Allow closing</string>
     <string name="lock_app">%1$s will stay open in recents</string>
     <string name="unlock_app">%1$s can now be cleared</string>
+
+    <!-- Trust Apps-->
+    <plurals name="trust_apps_summary">
+        <item quantity="one">%d hidden app</item>
+        <item quantity="other">%d hidden apps</item>
+    </plurals>
 </resources>

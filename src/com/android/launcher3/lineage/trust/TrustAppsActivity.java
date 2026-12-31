@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2019-2024 The LineageOS Project
+ * Copyright (C) 2019-2026 The LineageOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,16 +16,18 @@
 package com.android.launcher3.lineage.trust;
 
 import android.app.ActionBar;
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.SharedPreferences;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import android.view.Menu;
-import android.view.MenuInflater;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
 import android.view.MenuItem;
 import android.view.View;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -33,132 +35,200 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.recyclerview.widget.DefaultItemAnimator;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.fragment.app.FragmentActivity;
+import androidx.preference.CheckBoxPreference;
+import androidx.preference.PreferenceScreen;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.android.launcher3.AppFilter;
 import com.android.launcher3.LauncherAppState;
-import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
-import com.android.launcher3.lineage.trust.db.TrustComponent;
 import com.android.launcher3.lineage.trust.db.TrustDatabaseHelper;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
+import com.android.settingslib.widget.SettingsThemeHelper;
 
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-public class TrustAppsActivity extends Activity implements
-        TrustAppsAdapter.Listener,
-        LoadTrustComponentsTask.Callback,
-        UpdateItemTask.UpdateCallback {
-
-    private static final String KEY_TRUST_ONBOARDING = "pref_trust_onboarding";
-
-    private RecyclerView mRecyclerView;
-    private LinearLayout mLoadingView;
-    private ProgressBar mProgressBar;
-
-    private TrustDatabaseHelper mDbHelper;
-    private TrustAppsAdapter mAdapter;
+public class TrustAppsActivity extends FragmentActivity {
 
     @Override
-    protected void onCreate(@Nullable Bundle savedInstance) {
-        super.onCreate(savedInstance);
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.settings_activity);
+
+        setActionBar(findViewById(R.id.action_bar));
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         ActionBar actionBar = getActionBar();
         if (actionBar != null) {
             actionBar.setDisplayHomeAsUpEnabled(true);
         }
 
-        setupEdgeToEdge();
-        setContentView(R.layout.activity_hidden_apps);
-        mRecyclerView = findViewById(R.id.hidden_apps_list);
-        mLoadingView = findViewById(R.id.hidden_apps_loading);
-        mLoadingView.setVisibility(View.VISIBLE);
-        mProgressBar = findViewById(R.id.hidden_apps_progress_bar);
-
-        mAdapter = new TrustAppsAdapter(this);
-        mDbHelper = TrustDatabaseHelper.getInstance(this);
-
-        mRecyclerView.setLayoutManager(new LinearLayoutManager(this));
-        mRecyclerView.setItemAnimator(new DefaultItemAnimator());
-        mRecyclerView.setAdapter(mAdapter);
-
-        showOnBoarding(false);
-
-        final AppFilter appFilter = new AppFilter(this);
-        new LoadTrustComponentsTask(mDbHelper, getPackageManager(), appFilter, this).execute();
-    }
-
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        MenuInflater menuInflater = getMenuInflater();
-        menuInflater.inflate(R.menu.menu_trust_apps, menu);
-        return super.onCreateOptionsMenu(menu);
+        if (savedInstanceState == null) {
+            getSupportFragmentManager()
+                    .beginTransaction()
+                    .replace(R.id.content_frame, new TrustAppsFragment())
+                    .commit();
+        }
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        int id = item.getItemId();
-        if (id == android.R.id.home) {
+        if (item.getItemId() == android.R.id.home) {
             finish();
             return true;
-        } else if (id == R.id.menu_trust_help) {
-            showOnBoarding(true);
-            return true;
-        } else {
-            return super.onOptionsItemSelected(item);
         }
+        return super.onOptionsItemSelected(item);
     }
 
     @Override
-    public void onHiddenItemChanged(@NonNull TrustComponent component) {
-        new UpdateItemTask(mDbHelper, this).execute(component);
+    public Resources.Theme getTheme() {
+        Resources.Theme theme = super.getTheme();
+        if (SettingsThemeHelper.isExpressiveTheme(this)) {
+            theme.applyStyle(
+                    com.android.settingslib.widget.theme.R.style.Theme_SubSettingsBase_Expressive,
+                    true);
+        }
+        return theme;
     }
 
-    @Override
-    public void onUpdated(boolean result) {
-        LauncherAppState.INSTANCE.get(this).getModel().reloadIfActive();
-    }
+    public static class TrustAppsFragment extends SettingsBasePreferenceFragment {
 
-    @Override
-    public void onLoadListProgress(int progress) {
-        mProgressBar.setProgress(progress);
-    }
+        private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
+        private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
-    @Override
-    public void onLoadCompleted(List<TrustComponent> result) {
-        mLoadingView.setVisibility(View.GONE);
-        mRecyclerView.setVisibility(View.VISIBLE);
-        mAdapter.update(result);
-    }
+        private TrustDatabaseHelper mDbHelper;
 
-    private void setupEdgeToEdge() {
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content),
-                (v, windowInsets) -> {
+        @Override
+        public void onCreatePreferences(@Nullable Bundle savedInstanceState,
+                @Nullable String rootKey) {
+            final Context context = requireContext();
+            mDbHelper = TrustDatabaseHelper.getInstance(context);
+            setPreferenceScreen(getPreferenceManager().createPreferenceScreen(context));
+            loadApps();
+        }
+
+        @Override
+        public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            final RecyclerView listView = getListView();
+            if (listView != null) {
+                listView.setClipToPadding(false);
+                ViewCompat.setOnApplyWindowInsetsListener(listView, (v, windowInsets) -> {
                     Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-                    // Apply the insets paddings to the view.
-                    v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-
-                    // Return CONSUMED if you don't want the window insets to keep being
-                    // passed down to descendant views.
+                    v.setPadding(v.getPaddingLeft(), v.getPaddingTop(),
+                            v.getPaddingRight(), insets.bottom);
                     return WindowInsetsCompat.CONSUMED;
                 });
-    }
-
-    private void showOnBoarding(boolean forceShow) {
-        SharedPreferences preferenceManager = LauncherPrefs.getPrefs(this);
-        if (!forceShow && preferenceManager.getBoolean(KEY_TRUST_ONBOARDING, false)) {
-            return;
+            }
         }
 
-        preferenceManager.edit()
-                .putBoolean(KEY_TRUST_ONBOARDING, true)
-                .apply();
+        @Override
+        public void onDestroy() {
+            super.onDestroy();
+            mExecutor.shutdownNow();
+        }
 
-        new AlertDialog.Builder(this)
-                .setView(R.layout.dialog_trust_welcome)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+        private void loadApps() {
+            final Context context = getContext();
+            if (context == null) {
+                return;
+            }
+            final Context appContext = context.getApplicationContext();
+
+            mExecutor.execute(() -> {
+                final PackageManager pm = appContext.getPackageManager();
+                final AppFilter appFilter = new AppFilter(appContext);
+
+                final Intent filter = new Intent(Intent.ACTION_MAIN, null);
+                filter.addCategory(Intent.CATEGORY_LAUNCHER);
+
+                final List<ResolveInfo> apps = pm.queryIntentActivities(
+                        filter, PackageManager.GET_META_DATA);
+
+                final Set<String> seenPackages = new HashSet<>();
+                final List<AppEntry> entries = new ArrayList<>();
+
+                for (ResolveInfo app : apps) {
+                    if (!appFilter.shouldShowApp(app.activityInfo.getComponentName())) {
+                        continue;
+                    }
+                    final String pkgName = app.activityInfo.packageName;
+                    if (!seenPackages.add(pkgName)) {
+                        continue;
+                    }
+                    final CharSequence labelCs = app.loadLabel(pm);
+                    final String label = TextUtils.isEmpty(labelCs) ? pkgName : labelCs.toString();
+                    final Drawable icon = app.loadIcon(pm);
+                    final boolean isHidden = mDbHelper.isPackageHidden(pkgName);
+                    entries.add(new AppEntry(pkgName, label, icon, isHidden));
+                }
+
+                final Collator collator = Collator.getInstance();
+                Collections.sort(entries, (a, b) -> collator.compare(a.label, b.label));
+
+                mMainHandler.post(() -> {
+                    if (!isAdded() || getPreferenceScreen() == null) {
+                        return;
+                    }
+                    populatePreferences(entries);
+                });
+            });
+        }
+
+        private void populatePreferences(List<AppEntry> entries) {
+            final PreferenceScreen screen = getPreferenceScreen();
+            if (screen == null) {
+                return;
+            }
+            screen.removeAll();
+
+            final Context prefContext = getPreferenceManager().getContext();
+            for (AppEntry entry : entries) {
+                final CheckBoxPreference pref = new CheckBoxPreference(prefContext);
+                pref.setKey(entry.packageName);
+                pref.setPersistent(false);
+                pref.setTitle(entry.label);
+                pref.setIcon(entry.icon);
+                pref.setChecked(entry.isHidden);
+                pref.setOnPreferenceChangeListener((preference, newValue) -> {
+                    final boolean hidden = (Boolean) newValue;
+                    final Context appContext = requireContext().getApplicationContext();
+                    mExecutor.execute(() -> {
+                        if (hidden) {
+                            mDbHelper.addHiddenApp(entry.packageName);
+                        } else {
+                            mDbHelper.removeHiddenApp(entry.packageName);
+                        }
+                        mMainHandler.post(() ->
+                                LauncherAppState.INSTANCE.get(appContext)
+                                        .getModel().reloadIfActive());
+                    });
+                    return true;
+                });
+                screen.addPreference(pref);
+            }
+        }
+
+        private static final class AppEntry {
+            final String packageName;
+            final String label;
+            final Drawable icon;
+            final boolean isHidden;
+
+            AppEntry(String packageName, String label, Drawable icon, boolean isHidden) {
+                this.packageName = packageName;
+                this.label = label;
+                this.icon = icon;
+                this.isHidden = isHidden;
+            }
+        }
     }
 }

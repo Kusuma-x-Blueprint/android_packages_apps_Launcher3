@@ -27,12 +27,15 @@ import static com.android.launcher3.InvariantDeviceProfile.TYPE_MULTI_DISPLAY;
 import static com.android.launcher3.InvariantDeviceProfile.TYPE_TABLET;
 import static com.android.launcher3.states.RotationHelper.ALLOW_ROTATION_PREFERENCE_KEY;
 import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
+import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.LauncherApps;
+import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.database.ContentObserver;
 import android.net.Uri;
@@ -67,6 +70,7 @@ import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
 import com.android.launcher3.lineage.LineageUtils;
 import com.android.launcher3.lineage.trust.TrustAppsActivity;
+import com.android.launcher3.lineage.trust.db.TrustDatabaseHelper;
 import com.android.launcher3.states.RotationHelper;
 import com.android.launcher3.util.DisplayController;
 import com.android.launcher3.util.SettingsCache;
@@ -74,6 +78,8 @@ import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import com.android.settingslib.widget.SettingsThemeHelper;
 
 import lineageos.providers.LineageSettings;
+
+import java.util.Set;
 
 /**
  * Settings activity for Launcher. Currently implements the following setting: Allow rotation
@@ -215,6 +221,7 @@ public class SettingsActivity extends FragmentActivity
         private boolean mPreferenceHighlighted = false;
 
         private SwitchPreferenceCompat mClockAutoHidePref;
+        private Preference mTrustAppsPref;
 
         private final ContentObserver mClockObserver =
                 new ContentObserver(MAIN_EXECUTOR.getHandler()) {
@@ -400,6 +407,7 @@ public class SettingsActivity extends FragmentActivity
                 case SHOW_HOTSEAT_QSB_KEY:
                     return LauncherPrefs.hasSearchPackage(getContext());
                 case KEY_TRUST_APPS:
+                    mTrustAppsPref = preference;
                     preference.setOnPreferenceClickListener(p -> {
                         LineageUtils.showLockScreen(getActivity(),
                                 getString(R.string.trust_apps_manager_name), () -> {
@@ -408,6 +416,7 @@ public class SettingsActivity extends FragmentActivity
                         });
                         return true;
                     });
+                    updateTrustAppsSummary();
                     return true;
                 case KEY_SUGGESTIONS:
                     return launcherApps != null &&
@@ -443,10 +452,40 @@ public class SettingsActivity extends FragmentActivity
             mClockAutoHidePref.setChecked(autoHide);
         }
 
+        private void updateTrustAppsSummary() {
+            final Context context = getContext();
+            if (mTrustAppsPref == null || context == null) {
+                return;
+            }
+            final Context appContext = context.getApplicationContext();
+            UI_HELPER_EXECUTOR.execute(() -> {
+                final Set<String> hiddenPackages =
+                        TrustDatabaseHelper.getInstance(appContext).getHiddenPackages();
+                final PackageManager pm = appContext.getPackageManager();
+                int count = 0;
+                for (String pkg : hiddenPackages) {
+                    try {
+                        pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0));
+                        count++;
+                    } catch (PackageManager.NameNotFoundException ignored) {
+                        // App was uninstalled
+                    }
+                }
+                final int installedCount = count;
+                MAIN_EXECUTOR.execute(() -> {
+                    if (isAdded() && mTrustAppsPref != null) {
+                        mTrustAppsPref.setSummary(getResources().getQuantityString(
+                                R.plurals.trust_apps_summary, installedCount, installedCount));
+                    }
+                });
+            });
+        }
+
         @Override
         public void onResume() {
             super.onResume();
             updateClockAutoHideState();
+            updateTrustAppsSummary();
 
             if (isAdded() && !mPreferenceHighlighted) {
                 PreferenceHighlighter highlighter = createHighlighter();

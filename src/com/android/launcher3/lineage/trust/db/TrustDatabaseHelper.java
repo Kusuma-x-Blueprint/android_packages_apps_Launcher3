@@ -120,7 +120,7 @@ public class TrustDatabaseHelper extends SQLiteOpenHelper {
             values.put(KEY_HIDDEN, 1);
 
             int rows = db.update(TABLE_NAME, values, KEY_PKGNAME + " = ?",
-                    new String[]{KEY_PKGNAME});
+                    new String[]{packageName});
             if (rows != 1) {
                 // Entry doesn't exist, create a new one
                 db.insertOrThrow(TABLE_NAME, null, values);
@@ -162,6 +162,30 @@ public class TrustDatabaseHelper extends SQLiteOpenHelper {
         boolean result = false;
         try {
             result = cursor.getCount() != 0;
+        } catch (Exception e) {
+            // Ignored
+        } finally {
+            if (cursor != null && !cursor.isClosed()) {
+                cursor.close();
+            }
+        }
+
+        return result;
+    }
+
+    public Set<String> getHiddenPackages() {
+        Set<String> result = new HashSet<>();
+        String query = String.format("SELECT DISTINCT %s FROM %s WHERE %s = ?",
+                KEY_PKGNAME, TABLE_NAME, KEY_HIDDEN);
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor cursor = db.rawQuery(query, new String[]{String.valueOf(1)});
+        try {
+            while (cursor.moveToNext()) {
+                String pkg = cursor.getString(0);
+                if (!TextUtils.isEmpty(pkg)) {
+                    result.add(pkg);
+                }
+            }
         } catch (Exception e) {
             // Ignored
         } finally {
