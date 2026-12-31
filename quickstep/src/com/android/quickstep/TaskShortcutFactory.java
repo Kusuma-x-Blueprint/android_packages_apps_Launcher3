@@ -57,6 +57,7 @@ import com.android.launcher3.util.SplitConfigurationOptions.SplitPositionOption;
 import com.android.launcher3.views.ActivityContext;
 import com.android.quickstep.orientation.RecentsPagedOrientationHandler;
 import com.android.quickstep.util.TaskLockUtils;
+import com.android.quickstep.views.DesktopTaskView;
 import com.android.quickstep.views.GroupedTaskView;
 import com.android.quickstep.views.IconAppChipView;
 import com.android.quickstep.views.RecentsView;
@@ -510,8 +511,26 @@ public interface TaskShortcutFactory {
                 return null;
             }
 
+            TaskView taskView = taskContainer.getTaskView();
+            RecentsView recentsView = container.getOverviewPanel();
+            boolean isTablet = container.getDeviceProfile().getDeviceProperties().isTablet();
+            boolean isDesktop = taskView instanceof DesktopTaskView;
+            boolean isActionsHiddenByRotation =
+                    recentsView.getPagedViewOrientedState().shouldHideActionButtons();
+            boolean isActionsInMenuOnly = isTablet && enableGridOnlyOverview();
+            boolean isLargeTileInCenter = taskView.isLargeTile()
+                    && recentsView.isTaskInExpectedScrollPosition(taskView);
+
+            // Hide menu item when the bottom Overview Actions screenshot button is visible.
+            if (!isDesktop
+                    && !isActionsHiddenByRotation
+                    && !isActionsInMenuOnly
+                    && (!isTablet || isLargeTileInCenter)) {
+                return null;
+            }
+
             SystemShortcut screenshotShortcut = taskContainer.getOverlay().getScreenshotShortcut(
-                    container, taskContainer.getItemInfo(), taskContainer.getTaskView());
+                    container, taskContainer.getItemInfo(), taskView);
             return createSingletonShortcutList(screenshotShortcut);
         }
 
