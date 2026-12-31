@@ -16,7 +16,12 @@
 
 package com.android.launcher3.smartspace
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.LauncherApps
+import android.os.Process
 import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.LauncherModel
 import com.android.launcher3.LauncherPrefChangeListener
@@ -43,7 +48,7 @@ import javax.inject.Inject
 class SmartspaceModelController
 @Inject
 constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val prefs: LauncherPrefs,
     private val idp: InvariantDeviceProfile,
     private val model: Lazy<LauncherModel>,
@@ -52,10 +57,17 @@ constructor(
 ) {
 
     private val isSandbox = context is SandboxContext
+    private val launcherApps = context.getSystemService(LauncherApps::class.java)
 
     init {
-        if (!isSandbox) registerPrefListener(tracker)
+        if (!isSandbox) {
+            registerPrefListener(tracker)
+            registerPackageReceiver(tracker)
+        }
     }
+
+    private fun isGoogleAppEnabled(): Boolean =
+        launcherApps?.isPackageEnabled(GSA_PACKAGE, Process.myUserHandle()) == true
 
     private fun registerPrefListener(tracker: DaggerSingletonTracker) {
         val listener = LauncherPrefChangeListener { key ->
@@ -67,7 +79,32 @@ constructor(
         } catch (ignored: IllegalStateException) {}
     }
 
+    private fun registerPackageReceiver(tracker: DaggerSingletonTracker) {
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.data?.schemeSpecificPart == GSA_PACKAGE) {
+                        onEnabledChanged()
+                    }
+                }
+            }
+        val filter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addDataScheme("package")
+            }
+        context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        tracker.addCloseable {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: IllegalArgumentException) {}
+        }
+    }
+
     fun getModelItems(): Set<ItemInfo> {
+        if (!isGoogleAppEnabled()) return emptySet()
         try {
             if (!prefs.get(SMARTSPACE_ENABLED)) return emptySet()
             if (!prefs.get(SMARTSPACE_PLACED)) {
@@ -81,7 +118,7 @@ constructor(
     }
 
     private fun onEnabledChanged() {
-        if (prefs.get(SMARTSPACE_ENABLED)) {
+        if (isGoogleAppEnabled() && prefs.get(SMARTSPACE_ENABLED)) {
             enqueuePlacement()
         } else {
             prefs.put(SMARTSPACE_PLACED to false)
@@ -96,7 +133,9 @@ constructor(
     }
 
     private fun placeSmartspace(taskController: ModelTaskController, dataModel: BgDataModel) {
-        if (!prefs.get(SMARTSPACE_ENABLED) || prefs.get(SMARTSPACE_PLACED)) return
+        if (!isGoogleAppEnabled() || !prefs.get(SMARTSPACE_ENABLED) || prefs.get(SMARTSPACE_PLACED)) {
+            return
+        }
 
         val smartspace = SmartspaceItemInfo(idp.numSearchContainerColumns)
         val colliding =
@@ -126,5 +165,9 @@ constructor(
 
         prefs.put(SMARTSPACE_PLACED to true)
         MAIN_EXECUTOR.execute { model.get().reloadIfActive() }
+    }
+
+    private companion object {
+        const val GSA_PACKAGE = "com.google.android.googlequicksearchbox"
     }
 }

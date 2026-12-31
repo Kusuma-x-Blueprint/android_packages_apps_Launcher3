@@ -101,6 +101,7 @@ public class SettingsActivity extends FragmentActivity
     public static final String SAVE_HIGHLIGHTED_KEY = "android:preference_highlighted";
 
     private static final String KEY_MINUS_ONE = "pref_enable_minus_one";
+    private static final String KEY_SMARTSPACE = "pref_smartspace";
     private static final String SEARCH_PACKAGE = "com.google.android.googlequicksearchbox";
     public static final String KEY_TRUST_APPS = "pref_trust_apps";
 
@@ -393,6 +394,7 @@ public class SettingsActivity extends FragmentActivity
                     );
                     return !info.isTablet(info.realBounds);
                 case KEY_MINUS_ONE:
+                case KEY_SMARTSPACE:
                     return launcherApps != null &&
                             launcherApps.isPackageEnabled(SEARCH_PACKAGE, myUserHandle());
                 case SHOW_HOTSEAT_QSB_KEY:
