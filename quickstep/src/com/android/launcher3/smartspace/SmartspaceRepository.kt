@@ -53,6 +53,7 @@ import com.android.launcher3.util.DaggerSingletonTracker
 import com.android.launcher3.util.Executors.MAIN_EXECUTOR
 import com.android.launcher3.util.SafeCloseable
 import com.android.launcher3.util.SandboxContext
+import java.lang.reflect.Modifier
 import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 
@@ -80,16 +81,11 @@ constructor(
     private val listeners = CopyOnWriteArraySet<Listener>()
     private val widgetPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val appWidgetManager: AppWidgetManager? = AppWidgetManager.getInstance(context)
-    private var interceptedClick: Pair<PendingIntent, Intent>? = null
-    private val interactionHandler =
-        RemoteViews.InteractionHandler { view, pendingIntent, response ->
-            interceptedClick = Pair(pendingIntent, response.getLaunchOptions(view).first)
-            true
-        }
-    private val host =
-        HeadlessAppWidgetHost(context).apply { setInteractionHandler(interactionHandler) }
+    private val host = HeadlessAppWidgetHost(context)
     private val pendingIntentTagId: Int =
         Resources.getSystem().getIdentifier("pending_intent_tag", "id", "android")
+    private val fillInIntentTagId: Int =
+        Resources.getSystem().getIdentifier("fillInIntent", "id", "android")
 
     private var hostView: HeadlessAppWidgetHostView? = null
     private var widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -285,15 +281,7 @@ constructor(
             findFirstListView(appWidgetHostView)?.let { listView ->
                 val adapter = listView.adapter ?: return@let
                 if (adapter.count == 0) return@let
-                listView.requestLayout()
-                listView.measure(
-                    View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY),
-                )
-                listView.layout(0, 0, 1000, 500)
-                val itemView =
-                    (listView.getChildAt(0) ?: adapter.getView(0, null, listView)) as? ViewGroup
-                        ?: return@let
+                val itemView = adapter.getView(0, null, listView) as? ViewGroup ?: return@let
                 val lvTexts = mutableListOf<TextView>()
                 val lvImages = mutableListOf<ImageView>()
                 collectViews(itemView, lvTexts, lvImages)
@@ -363,14 +351,12 @@ constructor(
             titleView.text.toString() +
                 if (subtitle2View != null) " ${subtitleView.text}" else ""
         val subtitle = (subtitle2View ?: subtitleView).text
-        val listClick =
-            if (listView != null) captureListItemClick(titleView, subtitleView, root, listView)
-            else null
         val pendingIntent =
-            listClick?.first
-                ?: findPendingIntent(titleView, root)
+            findPendingIntent(titleView, root)
                 ?: findPendingIntent(subtitleView, root)
-        val fillInIntent = listClick?.second
+                ?: (listView?.tag as? PendingIntent)
+        val fillInIntent =
+            if (listView != null) findListItemFillInIntent(titleView, subtitleView, root) else null
 
         val action =
             SmartspaceAction.Builder("googleWidgetCardAction", title)
@@ -434,21 +420,49 @@ constructor(
         return null
     }
 
-    private fun captureListItemClick(
+    private fun findListItemFillInIntent(
         titleView: View?,
         subtitleView: View?,
         itemView: ViewGroup,
-        listView: ListView,
-    ): Pair<PendingIntent, Intent>? {
-        interceptedClick = null
+    ): Intent? {
         val clickable =
             findClickableView(titleView, itemView) ?: findClickableView(subtitleView, itemView)
         if (clickable != null) {
-            clickable.performClick()
-        } else {
-            listView.performItemClick(itemView, 0, 0)
+            extractFillInIntent(clickable)?.let { return it }
         }
-        return interceptedClick.also { interceptedClick = null }
+        if (fillInIntentTagId != 0) {
+            val response = itemView.getTag(fillInIntentTagId) as? RemoteViews.RemoteResponse
+            if (response != null) return response.getLaunchOptions(itemView).first
+        }
+        return null
+    }
+
+    private fun extractFillInIntent(view: View): Intent? =
+        try {
+            val listenerInfoField = View::class.java.getDeclaredField("mListenerInfo")
+            listenerInfoField.isAccessible = true
+            val listenerInfo = listenerInfoField.get(view) ?: return null
+            val onClickField = listenerInfo.javaClass.getDeclaredField("mOnClickListener")
+            onClickField.isAccessible = true
+            val listener = onClickField.get(listenerInfo) ?: return null
+            findRemoteResponse(listener)?.getLaunchOptions(view)?.first
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun findRemoteResponse(obj: Any, depth: Int = 0): RemoteViews.RemoteResponse? {
+        if (obj is RemoteViews.RemoteResponse) return obj
+        if (depth >= 2) return null
+        for (field in obj.javaClass.declaredFields) {
+            if (Modifier.isStatic(field.modifiers)) continue
+            field.isAccessible = true
+            val value = field.get(obj) ?: continue
+            if (value is RemoteViews.RemoteResponse) return value
+            if (value.javaClass.name.startsWith("android.widget.RemoteViews")) {
+                findRemoteResponse(value, depth + 1)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun findClickableView(startView: View?, root: ViewGroup): View? {
