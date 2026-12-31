@@ -285,6 +285,7 @@ constructor(
             findFirstListView(appWidgetHostView)?.let { listView ->
                 val adapter = listView.adapter ?: return@let
                 if (adapter.count == 0) return@let
+                listView.requestLayout()
                 listView.measure(
                     View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY),
