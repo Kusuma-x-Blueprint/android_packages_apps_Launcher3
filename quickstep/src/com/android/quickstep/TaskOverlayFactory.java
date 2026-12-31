@@ -337,24 +337,17 @@ public class TaskOverlayFactory {
 
             mOcrClient.startSession(thumbnail, new OcrClient.Callback() {
                 @Override
-                public void onBoxesDetected(
-                        @NonNull List<Rect> textBoxes, @NonNull List<Rect> imageBoxes) {
+                public void onResult(
+                        @NonNull List<RecognizedWord> words, @NonNull List<Rect> imageBoxes) {
                     if (!mIsSelectModeActive || mSelectOverlayView == null) {
                         return;
                     }
-                    if (textBoxes.isEmpty() && imageBoxes.isEmpty()) {
+                    if (words.isEmpty() && imageBoxes.isEmpty()) {
                         mSelectOverlayView.setProcessing(false);
                         showOverlaySnackbar(R.string.overview_select_no_content);
                     } else {
-                        mSelectOverlayView.setDetectedBoxes(
-                                textBoxes, imageBoxes, getCurrentThumbnailMatrix());
-                    }
-                }
-
-                @Override
-                public void onLineRecognized(int lineIndex, @NonNull List<RecognizedWord> words) {
-                    if (mIsSelectModeActive && mSelectOverlayView != null) {
-                        mSelectOverlayView.onLineRecognized(lineIndex, words);
+                        mSelectOverlayView.setContent(
+                                words, imageBoxes, getCurrentThumbnailMatrix());
                     }
                 }
 
@@ -369,13 +362,6 @@ public class TaskOverlayFactory {
 
         private SelectOverlayView createSelectOverlay(Context context, Task task) {
             return new SelectOverlayView(context, new SelectOverlayView.Callbacks() {
-                @Override
-                public void onLinePrioritized(int lineIndex) {
-                    if (mOcrClient != null) {
-                        mOcrClient.prioritizeLine(lineIndex);
-                    }
-                }
-
                 @Override
                 public boolean isLensAvailable() {
                     return mImageApi.isLensAvailable();

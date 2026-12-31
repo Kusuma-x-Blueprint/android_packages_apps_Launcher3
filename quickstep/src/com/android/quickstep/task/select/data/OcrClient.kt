@@ -29,35 +29,26 @@ import android.os.Looper
 import android.os.SharedMemory
 import android.system.OsConstants
 import android.util.Log
-import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 class OcrClient(private val context: Context) {
 
     interface Callback {
-        fun onBoxesDetected(textBoxes: List<Rect>, imageBoxes: List<Rect>)
-        fun onLineRecognized(lineIndex: Int, words: List<@JvmSuppressWildcards RecognizedWord>)
+        fun onResult(words: List<@JvmSuppressWildcards RecognizedWord>, imageBoxes: List<Rect>)
         fun onError(message: String)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
     private val sessionId = AtomicInteger(0)
     private val stateLock = Any()
     private val bindLock = Any()
 
     @Volatile private var service: IOcrService? = null
     @Volatile private var isBound = false
-    private var sharedMemory: SharedMemory? = null
-    private var imageWidth = 0
-    private var imageHeight = 0
-    private var boxes: List<Rect> = emptyList()
-    private var recognizedLines = BooleanArray(0)
-    private val recognitionQueue = ArrayDeque<Int>()
     private var pendingSession: PendingSession? = null
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = IOcrService.Stub.asInterface(binder)
             val pending = synchronized(stateLock) {
@@ -80,7 +71,8 @@ class OcrClient(private val context: Context) {
 
     fun startSession(bitmap: Bitmap, callback: Callback) {
         val currentSession = sessionId.incrementAndGet()
-        resetSessionState()
+        cancelActiveRequest(currentSession - 1)
+        clearPendingSession()
 
         val readableBitmap = toSoftwareBitmap(bitmap) ?: run {
             callback.onError("Unable to read task snapshot")
@@ -103,16 +95,16 @@ class OcrClient(private val context: Context) {
         }
     }
 
-    fun prioritizeLine(lineIndex: Int) = synchronized(stateLock) {
-        if (lineIndex !in recognizedLines.indices || recognizedLines[lineIndex]) return@synchronized
-        recognitionQueue.remove(lineIndex)
-        recognitionQueue.addFirst(lineIndex)
+    fun closeSession() {
+        val prevSession = sessionId.getAndIncrement()
+        cancelActiveRequest(prevSession)
+        clearPendingSession()
+        unbindService()
     }
 
-    fun closeSession() {
-        sessionId.incrementAndGet()
-        resetSessionState()
-        unbindService()
+    private fun cancelActiveRequest(requestId: Int) {
+        if (requestId <= 0) return
+        runCatching { service?.cancel(requestId) }
     }
 
     private fun handleServiceLost(reason: String) {
@@ -142,106 +134,29 @@ class OcrClient(private val context: Context) {
                 pending.recycleBitmapIfOwned()
             }
 
-            if (!storeSharedMemory(session, memory, width, height)) {
-                memory.close()
-                return
+            val result = try {
+                svc.analyze(memory, width, height, session)
+            } finally {
+                runCatching { memory.close() }
             }
 
-            val detected = svc.detectText(memory, width, height)
-            if (detected == null) {
-                resetSessionState()
+            if (!isSessionActive(session)) return
+            if (result == null) {
                 unbindService()
-                postToMain(session) { callback.onError("Text detection failed") }
+                postToMain(session) { callback.onError("Text analysis failed") }
                 return
             }
 
-            val detectedImages = detectImagesSafe(svc, memory, width, height, detected)
-            synchronized(stateLock) {
-                if (!isSessionActive(session)) return
-                boxes = detected
-                recognizedLines = BooleanArray(detected.size)
-                recognitionQueue.clear()
-                detected.indices.forEach(recognitionQueue::addLast)
-            }
-            postToMain(session) { callback.onBoxesDetected(detected, detectedImages) }
-
-            drainRecognitionQueue(session, svc, callback)
+            val words = result.words.orEmpty()
+            val imageBoxes = result.imageBoxes.orEmpty()
+            postToMain(session) { callback.onResult(words, imageBoxes) }
         } catch (e: DeadObjectException) {
-            Log.w(TAG, "OCR service died during session", e)
+            Log.w(TAG, "OCR service died during analysis", e)
             unbindService()
             postToMain(session) { callback.onError("OCR service disconnected") }
         } catch (e: Exception) {
             Log.w(TAG, "OCR session failed", e)
             postToMain(session) { callback.onError(e.message ?: "OCR error") }
-        }
-    }
-
-    private fun detectImagesSafe(
-        svc: IOcrService,
-        memory: SharedMemory,
-        width: Int,
-        height: Int,
-        textBoxes: List<Rect>,
-    ): List<Rect> = try {
-        svc.detectImages(memory, width, height, textBoxes) ?: emptyList()
-    } catch (e: DeadObjectException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "Image detection failed", e)
-        emptyList()
-    }
-
-    private fun drainRecognitionQueue(session: Int, svc: IOcrService, callback: Callback) {
-        while (isSessionActive(session)) {
-            val next = pollNextJob() ?: return
-            val words = try {
-                svc.recognizeRegion(next.memory, next.width, next.height, next.rect).orEmpty()
-            } catch (e: DeadObjectException) {
-                Log.w(TAG, "OCR service died during recognition", e)
-                unbindService()
-                synchronized(stateLock) { recognitionQueue.clear() }
-                postToMain(session) { callback.onError("OCR service disconnected") }
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Recognition failed for line ${next.index}", e)
-                emptyList()
-            }
-
-            synchronized(stateLock) {
-                if (!isSessionActive(session)) return
-                if (next.index in recognizedLines.indices) recognizedLines[next.index] = true
-            }
-            postToMain(session) { callback.onLineRecognized(next.index, words) }
-        }
-    }
-
-    private fun pollNextJob(): RecognitionJob? = synchronized(stateLock) {
-        if (recognitionQueue.isEmpty()) return@synchronized null
-        val index = recognitionQueue.removeFirst()
-        val memory = sharedMemory ?: return@synchronized null
-        val rect = boxes.getOrNull(index) ?: return@synchronized null
-        RecognitionJob(index, rect, memory, imageWidth, imageHeight)
-    }
-
-    private fun storeSharedMemory(session: Int, memory: SharedMemory, width: Int, height: Int): Boolean =
-        synchronized(stateLock) {
-            if (!isSessionActive(session)) return@synchronized false
-            sharedMemory = memory
-            imageWidth = width
-            imageHeight = height
-            true
-        }
-
-    private fun resetSessionState() {
-        clearPendingSession()
-        val oldMemory = synchronized(stateLock) {
-            boxes = emptyList()
-            recognizedLines = BooleanArray(0)
-            recognitionQueue.clear()
-            sharedMemory.also { sharedMemory = null }
-        }
-        if (oldMemory != null) {
-            worker.execute { runCatching { oldMemory.close() } }
         }
     }
 
@@ -307,14 +222,6 @@ class OcrClient(private val context: Context) {
             if (recycleBitmap && !bitmap.isRecycled) bitmap.recycle()
         }
     }
-
-    private data class RecognitionJob(
-        val index: Int,
-        val rect: Rect,
-        val memory: SharedMemory,
-        val width: Int,
-        val height: Int,
-    )
 
     companion object {
         private const val TAG = "OcrClient"

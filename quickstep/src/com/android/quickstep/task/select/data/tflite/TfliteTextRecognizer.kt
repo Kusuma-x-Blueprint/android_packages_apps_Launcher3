@@ -40,6 +40,7 @@ internal class TfliteTextRecognizer(
     private val inputBuf = DirectFloatBuffer(INPUT_HEIGHT * INPUT_WIDTH * 3)
     private val outputBuf: DirectFloatBuffer
     private val bestIndices: IntArray
+    private val bestScores: FloatArray
 
     init {
         val outShape = interpreter.getOutputTensor(0).shape()
@@ -48,9 +49,10 @@ internal class TfliteTextRecognizer(
         stepPx = INPUT_WIDTH.toFloat() / timeSteps
         outputBuf = DirectFloatBuffer(timeSteps * numClasses)
         bestIndices = IntArray(timeSteps)
+        bestScores = FloatArray(timeSteps)
     }
 
-    fun recognizeWords(cropBitmap: Bitmap, cropBounds: Rect): List<RecognizedWord> {
+    fun recognizeWords(cropBitmap: Bitmap, cropBounds: Rect, lineId: Int): List<RecognizedWord> {
         val width = cropBitmap.width
         val height = cropBitmap.height
         if (width < 2 || height < 2) return emptyList()
@@ -61,7 +63,7 @@ internal class TfliteTextRecognizer(
         } else {
             recognizeWideLine(cropBitmap, cropBounds)
         }
-        return tokensToWords(tokens, cropBounds)
+        return tokensToWords(tokens, cropBounds, lineId)
     }
 
     private fun recognizeWideLine(cropBitmap: Bitmap, cropBounds: Rect): List<CtcToken> {
@@ -76,8 +78,7 @@ internal class TfliteTextRecognizer(
         while (x < width) {
             val end = min(width, x + chunkWidth)
             if (end - x < overlap && chunkRanges.isNotEmpty()) {
-                val tailStart = max(0, width - chunkWidth)
-                chunkRanges.add(intArrayOf(tailStart, width))
+                chunkRanges.add(intArrayOf(max(0, width - chunkWidth), width))
                 break
             }
             chunkRanges.add(intArrayOf(x, end))
@@ -147,7 +148,7 @@ internal class TfliteTextRecognizer(
         chunkRight: Int,
     ): List<CtcToken> {
         for (t in 0 until timeSteps) {
-            bestIndices[t] = argMax(offset = t * numClasses)
+            findBestClass(t)
         }
 
         val tokens = ArrayList<CtcToken>()
@@ -160,8 +161,10 @@ internal class TfliteTextRecognizer(
             if (bestIndex != BLANK_TOKEN && bestIndex != prevIndex) {
                 val startT = t
                 var endT = t
+                var peakScore = bestScores[t]
                 while (endT + 1 < timeSteps && bestIndices[endT + 1] == bestIndex) {
                     endT++
+                    if (bestScores[endT] > peakScore) peakScore = bestScores[endT]
                 }
                 // PP-OCRv6 classes: 0 = CTC blank, 1..dict.size = dictionary, dict.size + 1 = space.
                 val dictIndex = bestIndex - 1
@@ -175,7 +178,7 @@ internal class TfliteTextRecognizer(
                     val px1 = ((endT + 1f + RIGHT_PAD_STEPS) * stepPx).coerceIn(px0, drawWidthF)
                     val x0 = chunkLeft + (px0 / drawWidthF) * chunkSpan
                     val x1 = chunkLeft + (px1 / drawWidthF) * chunkSpan
-                    tokens.add(CtcToken(tokenText, x0, x1))
+                    tokens.add(CtcToken(tokenText, x0, x1, peakScore))
                 }
                 t = endT
             }
@@ -183,6 +186,21 @@ internal class TfliteTextRecognizer(
             t++
         }
         return tokens
+    }
+
+    private fun findBestClass(timeStep: Int) {
+        val offset = timeStep * numClasses
+        var bestIndex = 0
+        var bestScore = Float.NEGATIVE_INFINITY
+        for (c in 0 until numClasses) {
+            val score = outputBuf.get(offset + c)
+            if (score > bestScore) {
+                bestScore = score
+                bestIndex = c
+            }
+        }
+        bestIndices[timeStep] = bestIndex
+        bestScores[timeStep] = bestScore
     }
 
     private fun stitchChunks(
@@ -269,25 +287,34 @@ internal class TfliteTextRecognizer(
         return merged
     }
 
-    private fun tokensToWords(tokens: List<CtcToken>, lineBounds: Rect): List<RecognizedWord> {
-        val words = ArrayList<RecognizedWord>()
+    private fun tokensToWords(
+        tokens: List<CtcToken>,
+        lineBounds: Rect,
+        lineId: Int,
+    ): List<RecognizedWord> {
+        val candidates = ArrayList<WordCandidate>()
         val builder = StringBuilder()
         var wordLeft = Float.POSITIVE_INFINITY
         var wordRight = Float.NEGATIVE_INFINITY
+        var scoreSum = 0f
+        var tokenCount = 0
 
         fun flush() {
             if (builder.isEmpty()) return
             val left = wordLeft.roundToInt().coerceIn(lineBounds.left, lineBounds.right - MIN_WORD_PX)
             val right = wordRight.roundToInt().coerceIn(left + MIN_WORD_PX, lineBounds.right)
-            words.add(
-                RecognizedWord().apply {
-                    text = builder.toString()
-                    bounds = Rect(left, lineBounds.top, right, lineBounds.bottom)
-                }
+            candidates.add(
+                WordCandidate(
+                    text = builder.toString(),
+                    bounds = Rect(left, lineBounds.top, right, lineBounds.bottom),
+                    confidence = scoreSum / tokenCount,
+                )
             )
             builder.setLength(0)
             wordLeft = Float.POSITIVE_INFINITY
             wordRight = Float.NEGATIVE_INFINITY
+            scoreSum = 0f
+            tokenCount = 0
         }
 
         for (token in tokens) {
@@ -297,11 +324,34 @@ internal class TfliteTextRecognizer(
                 builder.append(token.text)
                 if (token.x0 < wordLeft) wordLeft = token.x0
                 if (token.x1 > wordRight) wordRight = token.x1
+                scoreSum += token.score
+                tokenCount++
             }
         }
         flush()
 
-        if (words.size == 1) {
+        // Require stricter confidence on isolated 1-char lines to reject icons guessed as glyphs.
+        val isIsolatedSingleChar = candidates.size == 1 && candidates[0].text.length == 1
+        val minConfidence = if (isIsolatedSingleChar) {
+            MIN_SINGLE_CHAR_CONFIDENCE
+        } else {
+            MIN_WORD_CONFIDENCE
+        }
+
+        val words = ArrayList<RecognizedWord>(candidates.size)
+        for (candidate in candidates) {
+            if (candidate.confidence < minConfidence) continue
+            words.add(
+                RecognizedWord().apply {
+                    this.text = candidate.text
+                    this.bounds = candidate.bounds
+                    this.lineId = lineId
+                }
+            )
+        }
+
+        if (words.isEmpty()) return words
+        if (words.size == 1 && candidates.size == 1) {
             words[0].bounds = Rect(lineBounds)
             return words
         }
@@ -318,19 +368,6 @@ internal class TfliteTextRecognizer(
         return words
     }
 
-    private fun argMax(offset: Int): Int {
-        var bestIndex = 0
-        var bestScore = Float.NEGATIVE_INFINITY
-        for (c in 0 until numClasses) {
-            val score = outputBuf.get(offset + c)
-            if (score > bestScore) {
-                bestScore = score
-                bestIndex = c
-            }
-        }
-        return bestIndex
-    }
-
     private fun loadDictionary(assets: AssetManager): List<String> =
         try {
             assets.open(DICT_ASSET).bufferedReader(Charsets.UTF_8).use { it.readLines() }
@@ -343,9 +380,16 @@ internal class TfliteTextRecognizer(
         val text: String,
         val x0: Float,
         val x1: Float,
+        val score: Float,
     ) {
         fun centerX(): Float = 0.5f * (x0 + x1)
     }
+
+    private data class WordCandidate(
+        val text: String,
+        val bounds: Rect,
+        val confidence: Float,
+    )
 
     companion object {
         private const val MODEL_ASSET = "models/ppocr_rec.tflite"
@@ -357,12 +401,14 @@ internal class TfliteTextRecognizer(
         private const val INPUT_WIDTH = 320
         private const val INV_127_5 = 1f / 127.5f
 
-        private const val MAX_CHUNK_ASPECT = 10f
+        private const val MAX_CHUNK_ASPECT = 12f
         private const val CHUNK_OVERLAP_RATIO = 0.25f
         private const val MIN_CHUNK_WIDTH = 16
         // PP-OCRv6 CTC spikes fire near the right half of each glyph (~0.9 steps past left edge).
         private const val LEFT_SHIFT_STEPS = 0.90f
         private const val RIGHT_PAD_STEPS = 0.15f
+        private const val MIN_WORD_CONFIDENCE = 0.55f
+        private const val MIN_SINGLE_CHAR_CONFIDENCE = 0.88f
         private const val MIN_WORD_PX = 2
         private const val ADJACENT_GAP_PX = 2
     }

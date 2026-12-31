@@ -165,7 +165,7 @@ internal class TfliteTextDetector(
         private const val INPUT_SIZE = 640
         private const val PLANE_SIZE = INPUT_SIZE * INPUT_SIZE
         private const val PIXEL_THRESHOLD = 0.20f
-        private const val BOX_THRESHOLD = 0.45f
+        private const val BOX_THRESHOLD = 0.55f
         private const val MIN_COMPONENT_AREA = 6
         private const val MIN_BOX_SIDE = 3
         private const val MIN_SRC_BOX_PX = 8

@@ -21,4 +21,5 @@ import android.graphics.Rect;
 parcelable RecognizedWord {
     String text;
     Rect bounds;
+    int lineId;
 }

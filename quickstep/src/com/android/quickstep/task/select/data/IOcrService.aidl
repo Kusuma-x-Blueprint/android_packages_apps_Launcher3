@@ -16,14 +16,10 @@
 
 package com.android.quickstep.task.select.data;
 
-import android.graphics.Rect;
 import android.os.SharedMemory;
-import com.android.quickstep.task.select.data.RecognizedWord;
+import com.android.quickstep.task.select.data.OcrResult;
 
 interface IOcrService {
-    List<Rect> detectText(in SharedMemory imageMemory, int width, int height);
-    List<Rect> detectImages(
-            in SharedMemory imageMemory, int width, int height, in List<Rect> textBoxes);
-    List<RecognizedWord> recognizeRegion(
-            in SharedMemory imageMemory, int width, int height, in Rect cropRect);
+    OcrResult analyze(in SharedMemory imageMemory, int width, int height, int requestId);
+    oneway void cancel(int requestId);
 }
