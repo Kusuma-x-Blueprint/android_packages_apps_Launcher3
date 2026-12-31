@@ -394,8 +394,9 @@ public interface TaskShortcutFactory {
                 return null;
             }
             Context context = taskContainer.getTaskView().getContext();
+            boolean isLocked = TaskLockUtils.isPackageLocked(context, packageName);
             return Collections.singletonList(new LockAppSystemShortcut(
-                        context, container, taskContainer, packageName));
+                        context, container, taskContainer, packageName, isLocked));
         }
     };
 
@@ -585,11 +586,9 @@ public interface TaskShortcutFactory {
         private final Context mContext;
 
         public LockAppSystemShortcut(Context context, RecentsViewContainer target,
-                TaskContainer taskContainer, String packageName) {
-            super(R.drawable.recents_locked,
-                    TaskLockUtils.isPackageLocked(context, packageName)
-                            ? R.string.action_unlock
-                            : R.string.action_lock,
+                TaskContainer taskContainer, String packageName, boolean isLocked) {
+            super(isLocked ? R.drawable.recents_unlocked : R.drawable.recents_locked,
+                    isLocked ? R.string.action_unlock : R.string.action_lock,
                     target, taskContainer.getItemInfo(), taskContainer.getTaskView());
             mTaskContainer = taskContainer;
             mPackageName = packageName;
