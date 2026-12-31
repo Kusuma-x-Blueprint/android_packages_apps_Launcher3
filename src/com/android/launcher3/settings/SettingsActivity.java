@@ -68,6 +68,7 @@ import com.android.launcher3.InvariantDeviceProfile;
 import com.android.launcher3.LauncherFiles;
 import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
+import com.android.launcher3.graphics.ThemeManager;
 import com.android.launcher3.lineage.trust.TrustAppsActivity;
 import com.android.launcher3.lineage.trust.db.TrustDatabaseHelper;
 import com.android.launcher3.states.RotationHelper;
@@ -112,6 +113,7 @@ public class SettingsActivity extends FragmentActivity
 
     private static final String KEY_SUGGESTIONS = "pref_suggestions";
     private static final String SUGGESTIONS_PACKAGE = "com.google.android.as";
+    private static final String KEY_ALLAPPS_THEMED_ICONS = "pref_allapps_themed_icons";
 
     private static final String ICON_BLACKLIST = "icon_blacklist";
     private static final String CLOCK_ICON = "clock";
@@ -221,6 +223,7 @@ public class SettingsActivity extends FragmentActivity
 
         private SwitchPreferenceCompat mClockAutoHidePref;
         private Preference mTrustAppsPref;
+        private Preference mAllAppsThemedIconsPref;
 
         private final ContentObserver mClockObserver =
                 new ContentObserver(MAIN_EXECUTOR.getHandler()) {
@@ -417,6 +420,10 @@ public class SettingsActivity extends FragmentActivity
                 case KEY_SUGGESTIONS:
                     return launcherApps != null &&
                             launcherApps.isPackageEnabled(SUGGESTIONS_PACKAGE, myUserHandle());
+                case KEY_ALLAPPS_THEMED_ICONS:
+                    mAllAppsThemedIconsPref = preference;
+                    updateAllAppsThemedIconsState();
+                    return true;
                 case LineageSettings.System.STATUS_BAR_CLOCK_AUTO_HIDE:
                     if (preference instanceof SwitchPreferenceCompat) {
                         mClockAutoHidePref = (SwitchPreferenceCompat) preference;
@@ -431,6 +438,15 @@ public class SettingsActivity extends FragmentActivity
                     return true;
             }
             return true;
+        }
+
+        private void updateAllAppsThemedIconsState() {
+            final Context context = getContext();
+            if (mAllAppsThemedIconsPref == null || context == null) {
+                return;
+            }
+            mAllAppsThemedIconsPref.setVisible(
+                    ThemeManager.INSTANCE.get(context).isIconThemeEnabled());
         }
 
         private void updateClockAutoHideState() {
@@ -482,6 +498,7 @@ public class SettingsActivity extends FragmentActivity
             super.onResume();
             updateClockAutoHideState();
             updateTrustAppsSummary();
+            updateAllAppsThemedIconsState();
 
             if (isAdded() && !mPreferenceHighlighted) {
                 PreferenceHighlighter highlighter = createHighlighter();
