@@ -60,7 +60,7 @@ public class IconResolverMasked implements IconResolver {
         LauncherIcons li = LauncherIcons.obtain(mContext);
         PackageManager pm = mContext.getPackageManager();
         try {
-            Resources res = pm.getResourcesForApplication(mPackInfo);
+            Resources res = pm.getResourcesForApplication(mPackInfo.packageName);
 
             // Re-render without scaling after creating the bitmap in the right dimensions.
             Bitmap iconBm = li.createScaledBitmap(icon, BaseIconFactory.MODE_WITH_SHADOW);

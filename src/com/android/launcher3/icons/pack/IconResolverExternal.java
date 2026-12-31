@@ -46,7 +46,7 @@ public class IconResolverExternal implements IconResolver {
 
     public Drawable getIcon(int iconDpi, DefaultDrawableProvider fallback) {
         try {
-            Resources res = mPm.getResourcesForApplication(mPackInfo);
+            Resources res = mPm.getResourcesForApplication(mPackInfo.packageName);
 
             // First try loading the calendar.
             if (isCalendar()) {
@@ -80,6 +80,6 @@ public class IconResolverExternal implements IconResolver {
         }
 
         // Finally, try directly returning the drawable.
-        return mPm.getDrawable(mPackInfo.packageName, mDrawableId, mPackInfo);
+        return mPm.getDrawable(mPackInfo.packageName, mDrawableId, null);
     }
 }
