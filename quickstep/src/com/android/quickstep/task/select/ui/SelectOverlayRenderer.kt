@@ -22,6 +22,8 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
@@ -30,6 +32,12 @@ import android.view.animation.DecelerateInterpolator
 import com.android.launcher3.R
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+internal class SelectImage(
+    val viewBounds: RectF,
+    val bitmapBounds: Rect,
+    val cornerRadii: FloatArray,
+)
 
 internal class SelectOverlayRenderer(
     private val hostView: View,
@@ -58,13 +66,15 @@ internal class SelectOverlayRenderer(
     val paragraphPad = dp(3f)
     val selectionPadX = dp(1.5f)
     val selectionPadY = dp(1f)
+    val defaultImageRadius = dp(6f)
     private val paragraphRadius = dp(8f)
     private val selectionRadius = dp(4f)
-    private val imageBoxRadius = dp(10f)
     private val fallbackHandleRadius = dp(10f)
     private val badgeRadius = dp(13f)
     private val badgeInset = dp(8f)
     private val badgeIconHalf = dp(7.5f).roundToInt()
+
+    private val imagePath = Path()
 
     private val scrimPaint = fillPaint(Color.argb(SCRIM_ALPHA, 0, 0, 0))
     private val paragraphFillPaint = fillPaint(Color.argb(PARAGRAPH_FILL_ALPHA, 255, 255, 255))
@@ -92,7 +102,7 @@ internal class SelectOverlayRenderer(
         width: Int,
         height: Int,
         showScrim: Boolean,
-        imageBoxes: List<RectF>,
+        images: List<SelectImage>,
         selectedImageIndex: Int,
         paragraphBlocks: List<RectF>,
         selectionHighlights: List<RectF>,
@@ -104,14 +114,16 @@ internal class SelectOverlayRenderer(
         }
         val alphaFactor = revealAlpha.coerceIn(0f, 1f)
 
-        for (i in imageBoxes.indices) {
-            val rect = imageBoxes[i]
+        for (i in images.indices) {
+            val image = images[i]
             val selected = selectedImageIndex == i
             val fill = if (selected) imageSelectedFillPaint else imageFillPaint
             val stroke = if (selected) selectedStrokePaint else imageStrokePaint
-            drawRoundRect(canvas, rect, imageBoxRadius, fill, alphaFactor)
-            drawRoundRect(canvas, rect, imageBoxRadius, stroke, alphaFactor)
-            drawImageBadge(canvas, rect, selected, alphaFactor)
+            imagePath.rewind()
+            imagePath.addRoundRect(image.viewBounds, image.cornerRadii, Path.Direction.CW)
+            drawPath(canvas, imagePath, fill, alphaFactor)
+            drawPath(canvas, imagePath, stroke, alphaFactor)
+            drawImageBadge(canvas, image.viewBounds, selected, alphaFactor)
         }
 
         for (block in paragraphBlocks) {
@@ -186,6 +198,18 @@ internal class SelectOverlayRenderer(
         revealAnimator?.cancel()
         revealAnimator = null
         revealAlpha = 1f
+    }
+
+    private fun drawPath(
+        canvas: Canvas,
+        path: Path,
+        paint: Paint,
+        alphaFactor: Float,
+    ) {
+        val origAlpha = paint.alpha
+        paint.alpha = (origAlpha * alphaFactor).roundToInt().coerceIn(0, 255)
+        canvas.drawPath(path, paint)
+        paint.alpha = origAlpha
     }
 
     private fun drawRoundRect(

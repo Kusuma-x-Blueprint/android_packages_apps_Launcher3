@@ -30,6 +30,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.Magnifier
+import com.android.quickstep.task.select.data.DetectedImage
 import com.android.quickstep.task.select.data.RecognizedWord
 import com.android.quickstep.task.select.domain.SelectLayoutBuilder
 import com.android.quickstep.task.select.domain.SelectWord
@@ -67,7 +68,7 @@ class SelectOverlayView(
                 if (this@SelectOverlayView.hasTextSelection()) selectionEnd - selectionStart + 1 else 0
             override fun totalWordCount(): Int = words.size
             override fun selectedImageRect(): Rect? =
-                imageBitmapBoxes.getOrNull(selectedImageIndex)?.let(::Rect)
+                images.getOrNull(selectedImageIndex)?.bitmapBounds?.let(::Rect)
             override fun selectedContentBounds(): RectF? = computeSelectedContentBounds()
             override fun onSelectAll() = selectAll()
             override fun onSelectionDismissed() = clearSelectionStateOnly()
@@ -83,8 +84,7 @@ class SelectOverlayView(
     private var selectionStart = -1
     private var selectionEnd = -1
 
-    private val imageViewBoxes = ArrayList<RectF>()
-    private val imageBitmapBoxes = ArrayList<Rect>()
+    private val images = ArrayList<SelectImage>()
     private var selectedImageIndex = -1
 
     private var isProcessing = false
@@ -116,8 +116,7 @@ class SelectOverlayView(
             renderer.stopRevealAnimation()
             paragraphBlocks = emptyList()
             words = emptyList()
-            imageViewBoxes.clear()
-            imageBitmapBoxes.clear()
+            images.clear()
             clearSelection()
             renderer.startScanPulse()
         } else {
@@ -128,19 +127,33 @@ class SelectOverlayView(
 
     fun setContent(
         recognizedWords: List<@JvmSuppressWildcards RecognizedWord>,
-        imageBoxes: List<Rect>,
+        detectedImages: List<@JvmSuppressWildcards DetectedImage>,
         matrix: Matrix?,
     ) {
         isProcessing = false
         renderer.stopScanPulse()
         clearSelection()
-        imageViewBoxes.clear()
-        imageBitmapBoxes.clear()
+        images.clear()
 
         val mapMatrix = matrix ?: Matrix.IDENTITY_MATRIX
-        for (box in imageBoxes) {
-            imageBitmapBoxes.add(Rect(box))
-            imageViewBoxes.add(RectF(box).also(mapMatrix::mapRect))
+        val imageViewBoxes = ArrayList<RectF>(detectedImages.size)
+        for (img in detectedImages) {
+            val bounds = img.bounds ?: continue
+            val viewRect = RectF(bounds).also(mapMatrix::mapRect)
+            val maxR = min(viewRect.width(), viewRect.height()) * 0.5f
+            val tl = mapMatrix.mapRadius(img.topLeftRadius).coerceIn(0f, maxR)
+            val tr = mapMatrix.mapRadius(img.topRightRadius).coerceIn(0f, maxR)
+            val br = mapMatrix.mapRadius(img.bottomRightRadius).coerceIn(0f, maxR)
+            val bl = mapMatrix.mapRadius(img.bottomLeftRadius).coerceIn(0f, maxR)
+            val hasRoundedCorner = tl >= 1f || tr >= 1f || br >= 1f || bl >= 1f
+            val radii = if (hasRoundedCorner) {
+                floatArrayOf(tl, tl, tr, tr, br, br, bl, bl)
+            } else {
+                val r = min(renderer.defaultImageRadius, maxR)
+                floatArrayOf(r, r, r, r, r, r, r, r)
+            }
+            images.add(SelectImage(viewRect, Rect(bounds), radii))
+            imageViewBoxes.add(viewRect)
         }
 
         val layout = SelectLayoutBuilder.build(
@@ -193,8 +206,8 @@ class SelectOverlayView(
             canvas = canvas,
             width = width,
             height = height,
-            showScrim = isProcessing || words.isNotEmpty() || imageViewBoxes.isNotEmpty(),
-            imageBoxes = imageViewBoxes,
+            showScrim = isProcessing || words.isNotEmpty() || images.isNotEmpty(),
+            images = images,
             selectedImageIndex = selectedImageIndex,
             paragraphBlocks = paragraphBlocks,
             selectionHighlights = selectionHighlights,
@@ -450,8 +463,8 @@ class SelectOverlayView(
     private fun findImageBoxAt(x: Float, y: Float): Int {
         var bestIdx = -1
         var bestArea = Float.MAX_VALUE
-        for (i in imageViewBoxes.indices) {
-            val rect = imageViewBoxes[i]
+        for (i in images.indices) {
+            val rect = images[i].viewBounds
             if (x in rect.left..rect.right && y in rect.top..rect.bottom) {
                 val area = rect.width() * rect.height()
                 if (area < bestArea) {
@@ -465,7 +478,7 @@ class SelectOverlayView(
 
     private fun computeSelectedContentBounds(): RectF? {
         if (selectedImageIndex >= 0) {
-            return imageViewBoxes.getOrNull(selectedImageIndex)
+            return images.getOrNull(selectedImageIndex)?.viewBounds
         }
         if (!hasTextSelection()) return null
         val union = RectF()

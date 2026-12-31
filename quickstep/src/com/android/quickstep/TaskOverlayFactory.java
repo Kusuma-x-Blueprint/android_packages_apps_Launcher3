@@ -45,6 +45,7 @@ import com.android.launcher3.popup.SystemShortcut;
 import com.android.launcher3.views.ActivityContext;
 import com.android.launcher3.views.Snackbar;
 import com.android.quickstep.recents.domain.usecase.ThumbnailPosition;
+import com.android.quickstep.task.select.data.DetectedImage;
 import com.android.quickstep.task.select.data.OcrClient;
 import com.android.quickstep.task.select.data.RecognizedWord;
 import com.android.quickstep.task.select.ui.SelectOverlayView;
@@ -338,16 +339,17 @@ public class TaskOverlayFactory {
             mOcrClient.startSession(thumbnail, new OcrClient.Callback() {
                 @Override
                 public void onResult(
-                        @NonNull List<RecognizedWord> words, @NonNull List<Rect> imageBoxes) {
+                        @NonNull List<RecognizedWord> words,
+                        @NonNull List<DetectedImage> images) {
                     if (!mIsSelectModeActive || mSelectOverlayView == null) {
                         return;
                     }
-                    if (words.isEmpty() && imageBoxes.isEmpty()) {
+                    if (words.isEmpty() && images.isEmpty()) {
                         mSelectOverlayView.setProcessing(false);
                         showOverlaySnackbar(R.string.overview_select_no_content);
                     } else {
                         mSelectOverlayView.setContent(
-                                words, imageBoxes, getCurrentThumbnailMatrix());
+                                words, images, getCurrentThumbnailMatrix());
                     }
                 }
 

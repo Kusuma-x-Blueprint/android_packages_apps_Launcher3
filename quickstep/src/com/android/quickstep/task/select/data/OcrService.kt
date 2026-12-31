@@ -27,6 +27,7 @@ import com.android.quickstep.task.select.data.tflite.TfliteTextDetector
 import com.android.quickstep.task.select.data.tflite.TfliteTextRecognizer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
+import kotlin.math.min
 
 class OcrService : Service() {
 
@@ -75,23 +76,43 @@ class OcrService : Service() {
         val textBoxes = withDetector { it.detect(bitmap) } ?: return null
         if (isCancelled(requestId)) return null
 
-        val words = if (textBoxes.isEmpty()) {
-            emptyList()
-        } else {
-            recognizeAllLines(bitmap, textBoxes, requestId) ?: return null
-        }
-        if (isCancelled(requestId)) return null
-
-        val wordBounds = words.mapNotNull { it.bounds }
-        val imageBoxes = runCatching { imageDetector.detect(bitmap, wordBounds) }
+        val images = runCatching { imageDetector.detect(bitmap, textBoxes) }
             .onFailure { Log.w(TAG, "Image detection failed", it) }
             .getOrDefault(emptyList())
         if (isCancelled(requestId)) return null
 
+        // Suppress text boxes embedded inside detected illustrations/photos before recognition.
+        val filteredTextBoxes = if (images.isEmpty()) {
+            textBoxes
+        } else {
+            textBoxes.filterNot { isInsideAnyImage(it, images) }
+        }
+
+        val words = if (filteredTextBoxes.isEmpty()) {
+            emptyList()
+        } else {
+            recognizeAllLines(bitmap, filteredTextBoxes, requestId) ?: return null
+        }
+        if (isCancelled(requestId)) return null
+
         return OcrResult().apply {
             this.words = words
-            this.imageBoxes = imageBoxes
+            this.images = images
         }
+    }
+
+    private fun isInsideAnyImage(textBox: Rect, images: List<DetectedImage>): Boolean {
+        val textArea = textBox.width().toFloat() * textBox.height().toFloat()
+        if (textArea <= 0f) return false
+        for (image in images) {
+            val bounds = image.bounds ?: continue
+            val w = min(textBox.right, bounds.right) - max(textBox.left, bounds.left)
+            val h = min(textBox.bottom, bounds.bottom) - max(textBox.top, bounds.top)
+            if (w > 0 && h > 0 && (w.toFloat() * h.toFloat()) / textArea >= IMAGE_TEXT_SUPPRESS_RATIO) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun recognizeAllLines(
@@ -192,5 +213,6 @@ class OcrService : Service() {
 
     companion object {
         private const val TAG = "OcrService"
+        private const val IMAGE_TEXT_SUPPRESS_RATIO = 0.50f
     }
 }

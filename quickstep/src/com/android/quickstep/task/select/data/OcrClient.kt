@@ -21,7 +21,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.os.DeadObjectException
 import android.os.Handler
 import android.os.IBinder
@@ -35,7 +34,10 @@ import java.util.concurrent.atomic.AtomicInteger
 class OcrClient(private val context: Context) {
 
     interface Callback {
-        fun onResult(words: List<@JvmSuppressWildcards RecognizedWord>, imageBoxes: List<Rect>)
+        fun onResult(
+            words: List<@JvmSuppressWildcards RecognizedWord>,
+            images: List<@JvmSuppressWildcards DetectedImage>,
+        )
         fun onError(message: String)
     }
 
@@ -148,8 +150,8 @@ class OcrClient(private val context: Context) {
             }
 
             val words = result.words.orEmpty()
-            val imageBoxes = result.imageBoxes.orEmpty()
-            postToMain(session) { callback.onResult(words, imageBoxes) }
+            val images = result.images.orEmpty()
+            postToMain(session) { callback.onResult(words, images) }
         } catch (e: DeadObjectException) {
             Log.w(TAG, "OCR service died during analysis", e)
             unbindService()

@@ -16,10 +16,10 @@
 
 package com.android.quickstep.task.select.data;
 
-import android.graphics.Rect;
+import com.android.quickstep.task.select.data.DetectedImage;
 import com.android.quickstep.task.select.data.RecognizedWord;
 
 parcelable OcrResult {
     List<RecognizedWord> words;
-    List<Rect> imageBoxes;
+    List<DetectedImage> images;
 }
